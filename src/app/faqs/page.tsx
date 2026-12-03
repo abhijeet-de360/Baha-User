@@ -1,8 +1,11 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { HelpCircle, ChevronDown, MessageSquare, ArrowRight, Sparkles } from "lucide-react";
+import { useDispatch, useSelector } from "react-redux";
+import type { AppDispatch, RootState } from "@/store/store";
+import { getFaqs, STATUS } from "@/store/faqSlice";
 
 interface FAQItem {
   question: string;
@@ -10,76 +13,17 @@ interface FAQItem {
   category: "Orders & Shipping" | "Returns & Exchanges" | "Fabrics & Care" | "Payments";
 }
 
-const FAQS_DATA: FAQItem[] = [
-  // Orders & Shipping
-  {
-    category: "Orders & Shipping",
-    question: "How long does standard delivery take across India?",
-    answer: "Most orders are delivered within 2 to 4 business days for major metropolitan hubs (Delhi NCR, Mumbai, Bengaluru, etc.) and 4 to 6 business days for Tier 2 and Tier 3 cities. You will receive live WhatsApp & SMS tracking links as soon as your parcel is dispatched.",
-  },
-  {
-    category: "Orders & Shipping",
-    question: "Do you offer free shipping?",
-    answer: "Yes! All prepaid orders above ₹499 enjoy 100% Free Shipping. For orders below ₹499, a flat nominal delivery fee of ₹79 is applied at checkout.",
-  },
-  {
-    category: "Orders & Shipping",
-    question: "Can I modify my shipping address after placing an order?",
-    answer: "You can modify your address within 2 hours of placing the order by reaching our WhatsApp support helpline (+91 98765 43210). Once dispatched from our fulfillment center, addresses cannot be modified in transit.",
-  },
 
-  // Returns & Exchanges
-  {
-    category: "Returns & Exchanges",
-    question: "What is your return and size exchange policy?",
-    answer: "We offer a hassle-free 7-day return and exchange window from the delivery date. If sizing isn't perfect, your first size exchange is completely free with doorstep pickup.",
-  },
-  {
-    category: "Returns & Exchanges",
-    question: "How are refunds processed for Cash on Delivery (COD)?",
-    answer: "For COD orders, refunds can be instantly credited to your Baha Store Wallet (with an extra 5% bonus credit) or transferred directly to your bank account via UPI / NEFT within 48 hours of warehouse inspection.",
-  },
-  {
-    category: "Returns & Exchanges",
-    question: "Are any products non-returnable?",
-    answer: "For pediatric hygiene and safety reasons, opened innerwear, bloomers, cloth diapers, and baby socks/mittens cannot be returned once opened.",
-  },
-
-  // Fabrics & Care
-  {
-    category: "Fabrics & Care",
-    question: "What fabrics do you use for Baha Kids clothing?",
-    answer: "We exclusively craft our garments using 100% organic, combed cotton, breathable waffle knits, and pre-washed ribbed textiles dyed with child-safe, non-toxic colors. All pieces feature tagless necklines to prevent scratching.",
-  },
-  {
-    category: "Fabrics & Care",
-    question: "How should I wash and care for Baha baby clothes?",
-    answer: "We recommend gentle machine washing with cold water and mild baby detergent. Avoid bleach or heavy tumble-drying. Line dry in shade to preserve natural fabric softness and vibrant prints.",
-  },
-
-  // Payments
-  {
-    category: "Payments",
-    question: "Is Cash on Delivery (COD) available?",
-    answer: "Yes, COD is supported for over 19,000 postal codes across India with a minimal ₹49 courier handling fee. You can also scan and pay via UPI QR directly with the delivery executive.",
-  },
-  {
-    category: "Payments",
-    question: "Are online payment gateways secure?",
-    answer: "All online transactions are processed through certified PCI-DSS Level 1 encrypted payment gateways (supporting GPay, PhonePe, Paytm, Visa, Mastercard, and NetBanking). We never view or store your card CVVs or passwords.",
-  },
-];
 
 export default function FAQsPage() {
-  const [activeCategory, setActiveCategory] = useState<string>("All");
+  const dispatch = useDispatch<AppDispatch>();
+  const { faqs, status } = useSelector((state: RootState) => state.faq);
   const [openIndex, setOpenIndex] = useState<number | null>(0);
+  const loading = status === STATUS.LOADING;
 
-  const categories = ["All", "Orders & Shipping", "Returns & Exchanges", "Fabrics & Care", "Payments"];
-
-  const filteredFaqs =
-    activeCategory === "All"
-      ? FAQS_DATA
-      : FAQS_DATA.filter((item) => item.category === activeCategory);
+  useEffect(() => {
+    dispatch(getFaqs());
+  }, [dispatch]);
 
   return (
     <div className="min-h-screen bg-[#fffcf6] text-[#292240] pt-24 sm:pt-28 pb-20 px-4 sm:px-6 lg:px-12 select-none">
@@ -107,29 +51,21 @@ export default function FAQsPage() {
           </p>
         </div>
 
-        {/* Category Pills Filter */}
-        <div className="flex items-center justify-center flex-wrap gap-2 pt-2">
-          {categories.map((cat) => (
-            <button
-              key={cat}
-              onClick={() => {
-                setActiveCategory(cat);
-                setOpenIndex(null);
-              }}
-              className={`px-4 py-2 rounded-full text-xs sm:text-sm font-semibold border transition-all cursor-pointer ${
-                activeCategory === cat
-                  ? "bg-[#0D03AE] text-white border-[#0D03AE] shadow-xs"
-                  : "bg-[#FFFBF0] text-neutral-700 border-[#E7DEC8] hover:bg-white"
-              }`}
-            >
-              {cat}
-            </button>
-          ))}
-        </div>
-
         {/* FAQ Accordion List */}
         <div className="space-y-3 pt-4">
-          {filteredFaqs.map((faq, index) => {
+          {loading ? (
+            [1, 2, 3, 4, 5].map((n) => (
+              <div
+                key={n}
+                className="h-20 rounded-2xl bg-[#FFFBF0] border border-[#E7DEC8] animate-pulse"
+              />
+            ))
+          ) : faqs.length === 0 ? (
+            <div className="p-8 text-center rounded-2xl border border-[#E7DEC8] bg-[#FFFBF0]/60 text-sm text-neutral-500">
+              No FAQs available right now.
+            </div>
+          ) : (
+            faqs.map((faq, index) => {
             const isOpen = openIndex === index;
             return (
               <div
@@ -162,7 +98,8 @@ export default function FAQsPage() {
                 )}
               </div>
             );
-          })}
+          })
+          )}
         </div>
 
         {/* Still Need Help Banner */}

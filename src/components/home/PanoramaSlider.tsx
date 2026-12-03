@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useSelector } from "react-redux";
+import type { RootState } from "@/store/store";
 import Image from "next/image";
 import { Swiper, SwiperSlide } from "swiper/react";
 import { A11y } from "swiper/modules";
@@ -19,7 +21,17 @@ export const PANORAMA_IMAGES: PanoramaImage[] = Array.from({ length: 9 }, (_, i)
   alt: `Landscape inspiration ${i + 1}`,
 }));
 
-export default function PanoramaSlider({ images = PANORAMA_IMAGES }: { images?: PanoramaImage[] }) {
+export default function PanoramaSlider({ images: propImages }: { images?: PanoramaImage[] }) {
+  const { categories } = useSelector((state: RootState) => state.category);
+
+  const images: PanoramaImage[] = useMemo(() => {
+    if (propImages && propImages.length > 0) return propImages;
+    const apiImages = categories
+      .filter((c) => Boolean(c.image))
+      .map((c) => ({ src: c.image as string, alt: c.name }));
+    return apiImages.length > 0 ? apiImages : PANORAMA_IMAGES;
+  }, [propImages, categories]);
+
   const sectionRef = useRef<HTMLElement>(null);
   const slider = useRef<SwiperInstance | null>(null);
   const [active, setActive] = useState(0);

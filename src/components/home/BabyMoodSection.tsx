@@ -4,6 +4,9 @@ import React, { useRef } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+
+gsap.registerPlugin(ScrollTrigger);
 import { useGSAP } from "@gsap/react";
 
 import baby1 from "../../../public/assets/temp/baby1.webp";

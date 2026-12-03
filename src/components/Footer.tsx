@@ -1,11 +1,15 @@
 "use client";
 
-import React from "react";
+import React, { useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Mail, Phone, Clock } from "lucide-react";
+import { useSelector } from "react-redux";
+import type { RootState } from "@/store/store";
 
 export function Footer() {
+  const { settings } = useSelector((state: RootState) => state.settings);
+
   return (
     <footer className="hidden sm:block relative w-full overflow-hidden bg-[#FCF6E6] text-[#302C27] font-secondary mt-auto pb-24 lg:pb-0">
       {/* Main Footer Links Container */}
@@ -36,7 +40,7 @@ export function Footer() {
             {/* Social Icons */}
             <div className="flex items-center gap-3 pt-1">
               <a
-                href="https://instagram.com"
+                href={settings?.socialLinks?.instagram || "https://instagram.com"}
                 target="_blank"
                 rel="noreferrer"
                 aria-label="Instagram"
@@ -51,7 +55,7 @@ export function Footer() {
                 />
               </a>
               <a
-                href="https://facebook.com"
+                href={settings?.socialLinks?.facebook || "https://facebook.com"}
                 target="_blank"
                 rel="noreferrer"
                 aria-label="Facebook"
@@ -66,7 +70,7 @@ export function Footer() {
                 />
               </a>
               <a
-                href="https://youtube.com"
+                href={settings?.socialLinks?.youtube || "https://youtube.com"}
                 target="_blank"
                 rel="noreferrer"
                 aria-label="YouTube"
@@ -78,6 +82,25 @@ export function Footer() {
                   width={44}
                   height={44}
                   className="w-full h-full object-cover scale-120"
+                />
+              </a>
+              <a
+                href={
+                  settings?.contactInfo?.whatsapp
+                    ? `https://wa.me/${String(settings.contactInfo.whatsapp).replace(/[^0-9]/g, "")}`
+                    : "https://wa.me/919876543210"
+                }
+                target="_blank"
+                rel="noreferrer"
+                aria-label="WhatsApp"
+                className="relative w-11 h-11 rounded-full overflow-hidden hover:scale-110 transition-transform shadow-xs flex items-center justify-center bg-white border border-[#E9DFCF]"
+              >
+                <Image
+                  src="/assets/whatsapp.svg"
+                  alt="WhatsApp"
+                  width={44}
+                  height={44}
+                  className="w-full h-full object-cover"
                 />
               </a>
             </div>
@@ -148,6 +171,11 @@ export function Footer() {
                   FAQs
                 </Link>
               </li>
+              <li>
+                <Link href="/blogs" className="hover:text-[#DC5513] transition-colors">
+                  Blogs
+                </Link>
+              </li>
             </ul>
           </div>
 
@@ -187,23 +215,25 @@ export function Footer() {
             </h4>
             <div className="space-y-3 text-xs sm:text-sm text-[#746B60]">
               <a
-                href="mailto:support@bahakids.com"
+                href={`mailto:${settings?.contactInfo?.email || "support@bahakids.com"}`}
                 className="flex items-center gap-2.5 hover:text-[#DC5513] transition-colors group"
               >
                 <div className="w-7 h-7 rounded-lg bg-[#FFF0DF] text-[#DC5513] flex items-center justify-center shrink-0">
                   <Mail className="w-3.5 h-3.5" />
                 </div>
-                <span className="break-all">support@bahakids.com</span>
+                <span className="break-all">
+                  {settings?.contactInfo?.email || "support@bahakids.com"}
+                </span>
               </a>
 
               <a
-                href="tel:+919876543210"
+                href={`tel:${settings?.contactInfo?.phone || "+919876543210"}`}
                 className="flex items-center gap-2.5 hover:text-[#DC5513] transition-colors group"
               >
                 <div className="w-7 h-7 rounded-lg bg-[#FFF0DF] text-[#DC5513] flex items-center justify-center shrink-0">
                   <Phone className="w-3.5 h-3.5" />
                 </div>
-                <span>+91 98765 43210</span>
+                <span>{settings?.contactInfo?.phone || "+91 98765 43210"}</span>
               </a>
 
               <div className="flex items-center gap-2.5 text-[#746B60]">

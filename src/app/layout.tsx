@@ -6,6 +6,7 @@ import "./index.css";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { SmoothScrollProvider } from "@/components/SmoothScrollProvider";
+import { ReduxProvider } from "@/components/ReduxProvider";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
 
 const jost = Jost({
@@ -40,14 +41,16 @@ export default function RootLayout({
         />
       </head>
       <body suppressHydrationWarning className="min-h-screen flex flex-col font-secondary bg-white text-brand-accent-2">
-        <SmoothScrollProvider>
-          {/* Header */}
+        <ReduxProvider>
+          <SmoothScrollProvider>
+            {/* Header */}
           <Header />
           <main className="flex-1">{children}</main>
           <Footer />
           {/* Mobile Bottom Navigation Bar */}
           <MobileBottomNav />
-        </SmoothScrollProvider>
+          </SmoothScrollProvider>
+        </ReduxProvider>
       </body>
     </html>
   );

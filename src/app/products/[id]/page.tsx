@@ -13,6 +13,12 @@ interface PageProps {
   params: Promise<{ id: string }>;
 }
 
+export function generateStaticParams() {
+  return PRODUCTS.map((product) => ({
+    id: product.id,
+  }));
+}
+
 
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {

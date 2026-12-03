@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useSelector } from "react-redux";
+import type { RootState } from "@/store/store";
 
 export type BannerSlide = {
   title: string;
@@ -12,75 +14,6 @@ export type BannerSlide = {
   ctaText?: string;
   ctaHref?: string;
 };
-
-const DEFAULT_BANNER_SLIDES: BannerSlide[] = [
-  {
-    title: "Every Little Adventure Begins With Comfort, Colour And Joy",
-    image: "/assets/temp/banner1.webp",
-    mobileImage: "/assets/temp/banner1-mobile.webp",
-    headline: [
-      { text: "Every Little Adventure Begins With\n" },
-      { text: "Comfort", accent: true }, { text: ", Colour And " },
-      { text: "Joy", accent: true },
-    ],
-    description: "Made for little explorers and their big imaginations. Discover everyday favourites for play, laughter and everything in between.",
-  },
-  {
-    title: "Let Their Personality Shine In Bright, Playful Little Looks",
-    image: "/assets/temp/banner2.webp",
-    mobileImage: "/assets/temp/banner2-mobile.webp",
-    headline: [
-      { text: "Let Their Personality Shine In\n" },
-      { text: "Bright", accent: true }, { text: ", " },
-      { text: "Playful", accent: true }, { text: " Little Looks" },
-    ],
-    description: "A little colour, a lot of character. Find cheerful styles for their everyday adventures and special little moments.",
-  },
-  {
-    title: "For Every Wiggle, Giggle And Hug, A Little Comfort And A Lot Of Love",
-    image: "/assets/temp/banner3.webp",
-    mobileImage: "/assets/temp/banner3-mobile.webp",
-    headline: [
-      { text: "For Every Wiggle, Giggle And Hug,\nA Little " },
-      { text: "Comfort", accent: true }, { text: " And A Lot Of " },
-      { text: "Love", accent: true },
-    ],
-    description: "From slow mornings to busy playdays, explore easy-to-wear favourites made for all the moments of childhood.",
-  },
-  {
-    title: "For Every Wiggle, Giggle And Hug, A Little Comfort And A Lot Of Love",
-    image: "/assets/temp/banner4.webp",
-    mobileImage: "/assets/temp/banner4-mobile.webp",
-    headline: [
-      { text: "For Every Wiggle, Giggle And Hug,\nA Little " },
-      { text: "Comfort", accent: true }, { text: " And A Lot Of " },
-      { text: "Love", accent: true },
-    ],
-    description: "From slow mornings to busy playdays, explore easy-to-wear favourites made for all the moments of childhood.",
-  },
-  {
-    title: "For Every Wiggle, Giggle And Hug, A Little Comfort And A Lot Of Love",
-    image: "/assets/temp/banner5.webp",
-    mobileImage: "/assets/temp/banner5-mobile.webp",
-    headline: [
-      { text: "For Every Wiggle, Giggle And Hug,\nA Little " },
-      { text: "Comfort", accent: true }, { text: " And A Lot Of " },
-      { text: "Love", accent: true },
-    ],
-    description: "From slow mornings to busy playdays, explore easy-to-wear favourites made for all the moments of childhood.",
-  },
-  {
-    title: "For Every Wiggle, Giggle And Hug, A Little Comfort And A Lot Of Love",
-    image: "/assets/temp/banner6.webp",
-    mobileImage: "/assets/temp/banner6-mobile.webp",
-    headline: [
-      { text: "For Every Wiggle, Giggle And Hug,\nA Little " },
-      { text: "Comfort", accent: true }, { text: " And A Lot Of " },
-      { text: "Love", accent: true },
-    ],
-    description: "From slow mornings to busy playdays, explore easy-to-wear favourites made for all the moments of childhood.",
-  },
-];
 
 export type SuperFlowBannerProps = {
   slides?: BannerSlide[];
@@ -94,13 +27,29 @@ export type SuperFlowBannerProps = {
 
 /** Original, dependency-free interpretation of the Super Flow visual effect. */
 export default function SuperFlowBanner({
-  slides = DEFAULT_BANNER_SLIDES,
+  slides: propSlides,
   autoPlay = true,
   interval = 6000,
   height,
   className = "",
   label = "Baha Kids collections",
 }: SuperFlowBannerProps = {}) {
+  const { banners } = useSelector((state: RootState) => state.banner);
+
+  const slides: BannerSlide[] = useMemo(() => {
+    if (propSlides && propSlides.length > 0) return propSlides;
+    if (banners && banners.length > 0) {
+      return banners.map((b) => ({
+        title: b.title,
+        image: b.image,
+        mobileImage: b.mobileImage || b.image,
+        headline: [{ text: b.title }],
+        description: b.subTitle || "",
+      }));
+    }
+    return [];
+  }, [propSlides, banners]);
+
   const [index, setIndex] = useState(0);
   const [previous, setPrevious] = useState<number | null>(null);
   const [direction, setDirection] = useState(1);
@@ -179,7 +128,7 @@ export default function SuperFlowBanner({
 
         return (
           <div
-            key={`${slideIndex}-${layer}`}
+            key={slideIndex}
             className={`absolute inset-0 overflow-hidden ${
               entering
                 ? "animate-[bahaFlow-reveal_1.6s_cubic-bezier(.45,0,.15,1)_both] z-1"

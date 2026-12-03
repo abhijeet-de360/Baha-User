@@ -162,7 +162,7 @@ export default function NewsletterSection() {
             height={460}
             priority
             style={{ height: "auto" }}
-            className="w-[200px] sm:w-[280px] md:w-[350px] lg:w-[420px] xl:w-[460px] object-contain drop-shadow-md"
+            className="w-[200px] sm:w-[280px] md:w-[350px] lg:w-[420px] xl:w-[460px] h-auto object-contain drop-shadow-md"
           />
         </div>
 
