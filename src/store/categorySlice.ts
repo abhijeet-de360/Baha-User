@@ -38,7 +38,7 @@ interface CategoryState {
 
 const initialState: CategoryState = {
   categories: [],
-  status: STATUS.IDLE,
+  status: STATUS.LOADING,
 };
 
 const categorySlice = createSlice({

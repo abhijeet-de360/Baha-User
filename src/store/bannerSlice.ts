@@ -30,7 +30,7 @@ interface BannerState {
 
 const initialState: BannerState = {
   banners: [],
-  status: STATUS.IDLE,
+  status: STATUS.LOADING,
 };
 
 const bannerSlice = createSlice({

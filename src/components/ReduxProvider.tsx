@@ -6,12 +6,16 @@ import { store } from "@/store/store";
 import { getSettings } from "@/store/settingsSlice";
 import { getUserBanners } from "@/store/bannerSlice";
 import { getUserCategories } from "@/store/categorySlice";
+import { getUserHomePageBuilder } from "@/store/homePageBuilderSlice";
+import { getUserTestimonials } from "@/store/testimonialSlice";
 
 function AppInitializer({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     store.dispatch(getSettings());
     store.dispatch(getUserBanners());
     store.dispatch(getUserCategories());
+    store.dispatch(getUserHomePageBuilder());
+    store.dispatch(getUserTestimonials());
   }, []);
 
   return <>{children}</>;

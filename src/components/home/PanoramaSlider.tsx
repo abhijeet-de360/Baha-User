@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSelector } from "react-redux";
 import type { RootState } from "@/store/store";
+import { STATUS } from "@/store/categorySlice";
 import Image from "next/image";
 import { Swiper, SwiperSlide } from "swiper/react";
 import { A11y } from "swiper/modules";
@@ -14,22 +15,15 @@ import { useGSAP } from "@gsap/react";
 
 export type PanoramaImage = { src: string; alt: string };
 
-// Demo photos from https://uiinitiative.com/p/panorama-slider/
-// Replace these local paths with your own images whenever they are ready.
-export const PANORAMA_IMAGES: PanoramaImage[] = Array.from({ length: 9 }, (_, i) => ({
-  src: `/assets/temp/panaroma${i + 1}.webp`,
-  alt: `Landscape inspiration ${i + 1}`,
-}));
-
 export default function PanoramaSlider({ images: propImages }: { images?: PanoramaImage[] }) {
-  const { categories } = useSelector((state: RootState) => state.category);
+  const { categories, status } = useSelector((state: RootState) => state.category);
+  const isLoading = !propImages && status === STATUS.LOADING && categories.length === 0;
 
   const images: PanoramaImage[] = useMemo(() => {
     if (propImages && propImages.length > 0) return propImages;
-    const apiImages = categories
+    return categories
       .filter((c) => Boolean(c.image))
       .map((c) => ({ src: c.image as string, alt: c.name }));
-    return apiImages.length > 0 ? apiImages : PANORAMA_IMAGES;
   }, [propImages, categories]);
 
   const sectionRef = useRef<HTMLElement>(null);
@@ -39,6 +33,7 @@ export default function PanoramaSlider({ images: propImages }: { images?: Panora
 
   useGSAP(
     () => {
+      if (!sectionRef.current || images.length === 0) return;
       // Soft entrance for the headline and bunny
       gsap.fromTo(
         ".panorama-header",
@@ -90,7 +85,7 @@ export default function PanoramaSlider({ images: propImages }: { images?: Panora
         }
       );
     },
-    { scope: sectionRef }
+    { scope: sectionRef, dependencies: [images.length] }
   );
   useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -99,7 +94,7 @@ export default function PanoramaSlider({ images: propImages }: { images?: Panora
     media.addEventListener("change", sync);
     return () => media.removeEventListener("change", sync);
   }, []);
-  if (!images.length) return null;
+
   // Keep enough panels on both sides for seamless wrapping at every width.
   const panels = images.length > 1
     ? Array.from({ length: Math.max(2, Math.ceil(14 / images.length)) }, () => images).flat()
@@ -112,6 +107,33 @@ export default function PanoramaSlider({ images: propImages }: { images?: Panora
     if (distance < -images.length / 2) distance += images.length;
     instance.slideToLoop((instance.realIndex + distance + panels.length) % panels.length);
   };
+
+  if (isLoading) {
+    return (
+      <section
+        ref={sectionRef}
+        className="w-full py-12 sm:py-16 bg-[#FFFCF6] overflow-hidden"
+        aria-label="Loading categories"
+      >
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-8 space-y-8">
+          <div className="flex flex-col items-center gap-3">
+            <div className="h-9 w-64 rounded-xl bg-[#FCF6E6] animate-pulse" />
+            <div className="h-4 w-80 rounded-lg bg-[#FCF6E6] animate-pulse" />
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 sm:gap-6">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <div
+                key={n}
+                className="aspect-[2/3] rounded-2xl bg-[#FCF6E6] border border-[#E9DFCF] animate-pulse"
+              />
+            ))}
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  if (images.length === 0) return null;
 
   return (
     <section

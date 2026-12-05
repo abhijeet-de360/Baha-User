@@ -9,6 +9,9 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 
 gsap.registerPlugin(ScrollTrigger);
 import { useGSAP } from "@gsap/react";
+import { useSelector } from "react-redux";
+import type { RootState } from "@/store/store";
+import { STATUS } from "@/store/homePageBuilderSlice";
 
 export interface ProductItem {
   id: string | number;
@@ -32,142 +35,6 @@ export interface CollectionSectionProps {
   products?: ProductItem[];
   showDecorations?: boolean;
 }
-
-const DEFAULT_PRODUCTS: ProductItem[] = [
-  {
-    id: 1,
-    category: "Co-ord Sets",
-    name: "2-Piece Cotton Ribbed Co-ord Set",
-    price: 249,
-    originalPrice: 499,
-    discount: "50% OFF",
-    video: "/assets/temp/pr1.mp4",
-    image: "/assets/temp/pr1.webp",
-    hoverImage: "/assets/temp/pr2.webp",
-    link: "/products",
-  },
-  {
-    id: 2,
-    category: "Co-ord Sets",
-    name: "Waffle Knit Top & Shorts Set",
-    price: 249,
-    originalPrice: 499,
-    discount: "50% OFF",
-    image: "/assets/temp/pr2.webp",
-    hoverImage: "/assets/temp/pr3.webp",
-    link: "/products",
-  },
-  {
-    id: 3,
-    category: "Co-ord Sets",
-    name: "Breezy Linen Blend Play Set",
-    price: 249,
-    originalPrice: 499,
-    discount: "50% OFF",
-    image: "/assets/temp/pr3.webp",
-    hoverImage: "/assets/temp/pr4.webp",
-    link: "/products",
-  },
-  {
-    id: 4,
-    category: "Co-ord Sets",
-    name: "Pastel Stripe Lounge Set",
-    price: 249,
-    originalPrice: 499,
-    discount: "50% OFF",
-    image: "/assets/temp/pr4.webp",
-    hoverImage: "/assets/temp/pr5.webp",
-    link: "/products",
-  },
-  {
-    id: 5,
-    category: "Co-ord Sets",
-    name: "Cozy Fleece Tracksuit Co-ord",
-    price: 249,
-    originalPrice: 499,
-    discount: "50% OFF",
-    image: "/assets/temp/pr5.webp",
-    hoverImage: "/assets/temp/pr1.webp",
-    link: "/products",
-  },
-  {
-    id: 6,
-    category: "Co-ord Sets",
-    name: "Floral Print Tiered Peplum Set",
-    price: 249,
-    originalPrice: 499,
-    discount: "50% OFF",
-    image: "/assets/temp/pr6.webp",
-    hoverImage: "/assets/temp/pr2.webp",
-    link: "/products",
-  },
-  {
-    id: 7,
-    category: "Co-ord Sets",
-    name: "Sun-Dappled Safari Co-ord Set",
-    price: 249,
-    originalPrice: 499,
-    discount: "50% OFF",
-    image: "/assets/temp/pr7.webp",
-    hoverImage: "/assets/temp/pr3.webp",
-    link: "/products",
-  },
-  {
-    id: 8,
-    category: "Co-ord Sets",
-    name: "Playful Pocket Tee & Short Set",
-    price: 249,
-    originalPrice: 499,
-    discount: "50% OFF",
-    image: "/assets/temp/pr8.webp",
-    hoverImage: "/assets/temp/pr4.webp",
-    link: "/products",
-  },
-  {
-    id: 9,
-    category: "Co-ord Sets",
-    name: "Everyday Active Summer Co-ord",
-    price: 249,
-    originalPrice: 499,
-    discount: "50% OFF",
-    image: "/assets/temp/pr9.webp",
-    hoverImage: "/assets/temp/pr5.webp",
-    link: "/products",
-  },
-  {
-    id: 10,
-    category: "Co-ord Sets",
-    name: "Cloud-Soft Organic Cord Set",
-    price: 249,
-    originalPrice: 499,
-    discount: "50% OFF",
-    image: "/assets/temp/pr10.webp",
-    hoverImage: "/assets/temp/pr2.webp",
-    link: "/products",
-  },
-  {
-    id: 11,
-    category: "Co-ord Sets",
-    name: "Weekend Picnic Romper & Tee Set",
-    price: 249,
-    originalPrice: 499,
-    discount: "50% OFF",
-    image: "/assets/temp/pr11.webp",
-    hoverImage: "/assets/temp/pr3.webp",
-    link: "/products",
-  },
-  {
-    id: 12,
-    category: "Co-ord Sets",
-    name: "Classic Striped Cotton Co-ord",
-    price: 249,
-    originalPrice: 499,
-    discount: "50% OFF",
-    image: "/assets/temp/pr12.webp",
-    hoverImage: "/assets/temp/pr4.webp",
-    link: "/products",
-  },
-];
 
 function ProductCardMedia({ item }: { item: ProductItem }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -237,16 +104,40 @@ function ProductCardMedia({ item }: { item: ProductItem }) {
 export default function CollectionSection({
   title = "Cord Sets",
   highlightTitle = "Collections",
-  products = DEFAULT_PRODUCTS,
+  products,
   showDecorations = true,
 }: CollectionSectionProps) {
   const sectionRef = useRef<HTMLElement>(null);
+  const { data, status } = useSelector((state: RootState) => state.homePageBuilder);
+  const section2 = data?.section2;
 
-  const displayTitle = title;
-  const displayHighlight = highlightTitle;
+  const displayTitle = section2?.titleLine1 || title;
+  const displayHighlight = section2?.titleLine2 || highlightTitle;
+
+  const apiProducts: ProductItem[] = (section2?.products || []).map((p: any, idx: number) => {
+    const firstOpt = p?.variants?.[0]?.options?.[0];
+    const orig = Number(firstOpt?.price ?? 0);
+    const disc = Number(firstOpt?.discountPrice ?? orig);
+    const pct = orig > 0 && disc < orig ? Math.round(((orig - disc) / orig) * 100) : 0;
+    return {
+      id: p?._id || idx,
+      category: section2?.subCategories?.[0]?.name || section2?.categories?.[0]?.name || "",
+      name: p?.name || "",
+      price: disc,
+      originalPrice: orig,
+      discount: pct > 0 ? `${pct}% OFF` : "",
+      image: p?.variants?.[0]?.images?.[0]?.imageUrl || "",
+      hoverImage: p?.variants?.[0]?.images?.[1]?.imageUrl || undefined,
+      link: p?.slug ? `/products/${p.slug}` : "/products",
+    };
+  });
+
+  const displayProducts = products && products.length > 0 ? products : apiProducts;
+  const isLoading = !products && status === STATUS.LOADING && displayProducts.length === 0;
 
   useGSAP(
     () => {
+      if (!sectionRef.current || displayProducts.length === 0) return;
       // Gentle entrance for headline
       gsap.fromTo(
         ".collection-header",
@@ -281,8 +172,33 @@ export default function CollectionSection({
         }
       );
     },
-    { scope: sectionRef }
+    { scope: sectionRef, dependencies: [displayProducts.length] }
   );
+
+  if (isLoading) {
+    return (
+      <section
+        ref={sectionRef}
+        className="relative w-full bg-gradient-to-b from-[#FAF8E8] via-[#FAF8E8] to-white py-14 sm:py-16"
+        aria-label="Loading collection"
+      >
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 animate-pulse space-y-8">
+          <div className="flex flex-col items-center gap-2">
+            <div className="h-9 w-44 rounded-xl bg-[#EFE8D8]" />
+            <div className="h-9 w-56 rounded-xl bg-[#EFE8D8]" />
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 sm:gap-6">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <div
+                key={n}
+                className="aspect-[3/4] rounded-2xl bg-[#EFE8D8]"
+              />
+            ))}
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section
@@ -336,7 +252,7 @@ export default function CollectionSection({
 
         {/* 5-Column Grid of Product Cards: 2 on mobile, 3 on sm, 4 on md, 5 on lg */}
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-5 lg:gap-6">
-          {products.map((item, index) => {
+          {displayProducts.map((item, index) => {
             const visibilityClass = index >= 10 ? "lg:hidden" : "";
             const productHref = item.link && item.link !== "/products" ? item.link : `/products/${item.id}`;
 

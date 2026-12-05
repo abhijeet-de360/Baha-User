@@ -3,19 +3,26 @@
 import React, { useState } from "react";
 import Image from "next/image";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
+import { useDispatch, useSelector } from "react-redux";
+import type { AppDispatch, RootState } from "@/store/store";
+import { STATUS, subscribeNewsletter, resetNewsletter } from "@/store/newsletterSlice";
 
 export default function NewsletterSection() {
+  const dispatch = useDispatch<AppDispatch>();
+  const { status, subscribed, error } = useSelector((state: RootState) => state.newsletter);
   const [email, setEmail] = useState("");
-  const [submitted, setSubmitted] = useState(false);
+  const isLoading = status === STATUS.LOADING;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim() || !email.includes("@")) return;
-    setSubmitted(true);
-    setTimeout(() => {
+    if (!email.trim() || !email.includes("@") || isLoading) return;
+    const ok = await dispatch(subscribeNewsletter(email.trim()));
+    if (ok) {
       setEmail("");
-      setSubmitted(false);
-    }, 3500);
+      setTimeout(() => {
+        dispatch(resetNewsletter());
+      }, 3500);
+    }
   };
 
   return (
@@ -39,7 +46,7 @@ export default function NewsletterSection() {
         </div>
 
         {/* Center Content Section */}
-        <div className="relative z-30 w-full max-w-3xl mx-auto px-4 sm:px-6 text-center flex flex-col items-center pt-2 sm:pt-4">
+        <div className="relative z-40 w-full max-w-3xl mx-auto px-4 sm:px-6 text-center flex flex-col items-center pt-2 sm:pt-4">
           {/* Main Heading */}
           <h2 className="font-primary text-4xl sm:text-5xl md:text-6xl tracking-tight text-[#0D03AE] flex items-center justify-center gap-2.5 sm:gap-3.5 flex-wrap">
             <span>Join Our</span>
@@ -67,13 +74,18 @@ export default function NewsletterSection() {
           {/* Email Subscription Form Pill */}
           <form
             onSubmit={handleSubmit}
+            autoComplete="off"
             suppressHydrationWarning
             className="mt-6 sm:mt-7 w-full max-w-xl mx-auto"
           >
             <div className="relative flex items-center bg-white rounded-full p-1.5 sm:p-2 border-2 border-[#0D03AE]/15 shadow-[0_8px_25px_rgba(13,3,174,0.08)] hover:border-[#0D03AE]/30 transition-all">
               <input
                 type="email"
+                name="newsletter_email"
                 required
+                readOnly
+                onFocus={(e) => e.currentTarget.removeAttribute("readOnly")}
+                autoComplete="new-password"
                 suppressHydrationWarning
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -82,10 +94,10 @@ export default function NewsletterSection() {
               />
               <button
                 type="submit"
-                disabled={submitted}
+                disabled={isLoading || subscribed}
                 className="font-primary flex-shrink-0 inline-flex items-center justify-center gap-1.5 sm:gap-2 px-5 sm:px-7 py-2.5 sm:py-3 bg-[#0D03AE] hover:bg-[#090280] text-white text-base sm:text-lg rounded-full shadow-md transition-all active:scale-95 disabled:opacity-80"
               >
-                {submitted ? (
+                {subscribed ? (
                   <>
                     <CheckCircle2 className="w-4 h-4 text-[#86efac]" />
                     <span>Subscribed!</span>

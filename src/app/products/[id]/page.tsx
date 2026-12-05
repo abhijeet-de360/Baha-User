@@ -1,6 +1,7 @@
 import React from "react";
 import type { Metadata } from "next";
 import { PRODUCTS, getProductById, getRelatedProducts } from "@/data/products";
+import { ProductSlugLogger } from "@/components/product/ProductSlugLogger";
 import { ProductGallery } from "@/components/product/ProductGallery";
 import { ProductInfo } from "@/components/product/ProductInfo";
 import { VirtualTryOn } from "@/components/product/VirtualTryOn";
@@ -23,6 +24,7 @@ export function generateStaticParams() {
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { id } = await params;
+  console.log("Product slug:", id);
   const product =  PRODUCTS[0];
 
   return {
@@ -43,6 +45,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
 
   return (
     <div className="w-full min-h-screen bg-white">
+      <ProductSlugLogger slug={id} />
       {/* Main Content Container with Top Offset for Floating Liquid Glass Header */}
       <main className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-28 sm:pt-32 lg:pt-36 pb-48 sm:pb-32 lg:pb-24">
         {/* Top 2-Column Product Stage */}

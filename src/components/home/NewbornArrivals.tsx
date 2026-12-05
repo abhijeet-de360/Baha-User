@@ -8,6 +8,9 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 
 gsap.registerPlugin(ScrollTrigger);
 import { useGSAP } from "@gsap/react";
+import { useSelector } from "react-redux";
+import type { RootState } from "@/store/store";
+import { STATUS } from "@/store/homePageBuilderSlice";
 
 export interface NewbornItem {
   id: string | number;
@@ -16,42 +19,40 @@ export interface NewbornItem {
   badgeBg?: string; // background color for the playful backdrop square
 }
 
-const DEFAULT_NEWBORN_ITEMS: NewbornItem[] = [
-  {
-    id: 1,
-    image: "/assets/temp/p1.webp",
-    link: "/products",
-    badgeBg: "bg-[#FED174]", // brand yellow
-  },
-  {
-    id: 2,
-    image: "/assets/temp/p2.webp",
-    link: "/products",
-    badgeBg: "bg-[#0D03AE]", // brand primary blue
-  },
-  {
-    id: 3,
-    image: "/assets/temp/p3.webp",
-    link: "/products",
-    badgeBg: "bg-[#DC5513]", // brand orange accent
-  },
-  {
-    id: 4,
-    image: "/assets/temp/p4.webp",
-    link: "/products",
-    badgeBg: "bg-[#8F7F3C]", // brand olive
-  },
-];
-
 export default function NewbornArrivals({
-  items = DEFAULT_NEWBORN_ITEMS,
+  items,
 }: {
   items?: NewbornItem[];
 }) {
   const sectionRef = useRef<HTMLElement>(null);
+  const { data, status } = useSelector((state: RootState) => state.homePageBuilder);
+
+  const badgeColors = [
+    "bg-[#FED174]",
+    "bg-[#0D03AE]",
+    "bg-[#DC5513]",
+    "bg-[#9B8D4E]",
+  ];
+
+  const section1 = data?.section1;
+  const titleLine1 = section1?.titleLine1 || "Arrivals for";
+  const titleLine2 = section1?.titleLine2 || "New Born Baby's";
+
+  const apiItems: NewbornItem[] = (section1?.products || [])
+    .map((p: any, idx: number) => ({
+      id: p?._id || idx,
+      image: p?.variants?.[0]?.images?.[0]?.imageUrl || p?.images?.[0] || "",
+      link: p?.slug ? `/products/${p.slug}` : "/products",
+      badgeBg: badgeColors[idx % badgeColors.length],
+    }))
+    .filter((item: NewbornItem) => Boolean(item.image));
+
+  const displayItems = (items && items.length > 0 ? items : apiItems).slice(0, 4);
+  const isLoading = !items && status === STATUS.LOADING && displayItems.length === 0;
 
   useGSAP(
     () => {
+      if (!sectionRef.current || displayItems.length === 0) return;
       // Animate Section Title only once user scrolls deeper into view
       gsap.fromTo(
         ".newborn-title",
@@ -123,8 +124,34 @@ export default function NewbornArrivals({
         }
       );
     },
-    { scope: sectionRef }
+    { scope: sectionRef, dependencies: [displayItems.length] }
   );
+
+  if (isLoading) {
+    return (
+      <section
+        ref={sectionRef}
+        className="relative w-full overflow-hidden bg-white py-10 sm:py-14 select-none font-secondary"
+        aria-label="Loading arrivals"
+      >
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 animate-pulse">
+          <div className="mb-8 sm:mb-10 space-y-2">
+            <div className="h-9 sm:h-11 w-44 rounded-xl bg-[#FCF6E6]" />
+            <div className="h-9 sm:h-11 w-64 rounded-xl bg-[#FCF6E6]" />
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6 max-w-full md:max-w-[65%] lg:max-w-[70%] xl:max-w-[1050px]">
+            {[1, 2, 3, 4].map((n) => (
+              <div
+                key={n}
+                className="aspect-square w-full rounded-2xl bg-[#FCF6E6] border border-[#E9DFCF]"
+              />
+            ))}
+          </div>
+          <div className="mt-8 sm:mt-10 h-11 w-40 rounded-full bg-[#FCF6E6]" />
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section
@@ -139,16 +166,16 @@ export default function NewbornArrivals({
           {/* Section Header: Headline matching the brand font */}
           <div className="newborn-title mb-8 sm:mb-10 flex flex-col items-start font-primary opacity-0">
             <h2 className="text-3xl sm:text-4xl lg:text-5xl text-brand-primary leading-tight">
-              Arrivals for
+              {titleLine1}
             </h2>
             <span className="text-3xl sm:text-4xl lg:text-5xl text-brand-accent leading-tight -mt-1 sm:-mt-1.5">
-              New Born Baby&apos;s
+              {titleLine2}
             </span>
           </div>
 
           {/* Cards Grid: positioned with plenty of room on the left/center */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6 max-w-full md:max-w-[65%] lg:max-w-[70%] xl:max-w-[1050px] z-10 relative">
-            {items.map((item, idx) => {
+            {displayItems.map((item, idx) => {
               // Distinct rotation angle and direction for every single card (-5deg, +4.5deg, -3.5deg, +6deg)
               const rotations = [
                 "-rotate-[5deg]",
@@ -157,6 +184,32 @@ export default function NewbornArrivals({
                 "rotate-[6deg]",
               ];
               const rotClass = rotations[idx % rotations.length];
+
+              if (isLoading) {
+                return (
+                  <section
+                    ref={sectionRef}
+                    className="relative w-full overflow-hidden bg-white py-10 sm:py-14 select-none font-secondary"
+                    aria-label="Loading arrivals"
+                  >
+                    <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 animate-pulse">
+                      <div className="mb-8 sm:mb-10 space-y-2">
+                        <div className="h-9 sm:h-11 w-44 rounded-xl bg-[#FCF6E6]" />
+                        <div className="h-9 sm:h-11 w-64 rounded-xl bg-[#FCF6E6]" />
+                      </div>
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6 max-w-full md:max-w-[65%] lg:max-w-[70%] xl:max-w-[1050px]">
+                        {[1, 2, 3, 4].map((n) => (
+                          <div
+                            key={n}
+                            className="aspect-square w-full rounded-2xl bg-[#FCF6E6] border border-[#E9DFCF]"
+                          />
+                        ))}
+                      </div>
+                      <div className="mt-8 sm:mt-10 h-11 w-40 rounded-full bg-[#FCF6E6]" />
+                    </div>
+                  </section>
+                );
+              }
 
               return (
                 <Link

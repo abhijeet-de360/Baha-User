@@ -2,9 +2,21 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Mail, Phone, MapPin, Clock, MessageSquare, CheckCircle2, Sparkles, Send } from "lucide-react";
+import { Mail, Phone, MapPin, Clock, MessageSquare, CheckCircle2, Sparkles, Send, Loader2 } from "lucide-react";
+import { useDispatch, useSelector } from "react-redux";
+import type { AppDispatch, RootState } from "@/store/store";
+import { STATUS, submitContactUs } from "@/store/contactUsSlice";
+import { STATUS as SETTINGS_STATUS } from "@/store/settingsSlice";
 
 export default function ContactUsPage() {
+  const dispatch = useDispatch<AppDispatch>();
+  const { settings, status: settingsStatus } = useSelector((state: RootState) => state.settings);
+  const { status } = useSelector((state: RootState) => state.contactUs);
+  const isSubmitting = status === STATUS.LOADING;
+  const isSettingsLoading = !settings || settingsStatus === SETTINGS_STATUS.LOADING;
+  const email = settings?.contactInfo?.email || "";
+  const phone = settings?.contactInfo?.phone || "";
+  const address = settings?.contactInfo?.address || "";
   const [submitted, setSubmitted] = useState(false);
   const [formData, setFormData] = useState({
     name: "",
@@ -15,21 +27,24 @@ export default function ContactUsPage() {
     message: "",
   });
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.name || !formData.email || !formData.message) return;
-    setSubmitted(true);
-    setTimeout(() => {
-      setSubmitted(false);
-      setFormData({
-        name: "",
-        email: "",
-        phone: "",
-        orderId: "",
-        subject: "Order Inquiry",
-        message: "",
-      });
-    }, 4000);
+    if (!formData.name || !formData.email || !formData.message || isSubmitting) return;
+    const ok = await dispatch(submitContactUs(formData));
+    if (ok) {
+      setSubmitted(true);
+      setTimeout(() => {
+        setSubmitted(false);
+        setFormData({
+          name: "",
+          email: "",
+          phone: "",
+          orderId: "",
+          subject: "Order Inquiry",
+          message: "",
+        });
+      }, 4000);
+    }
   };
 
   return (
@@ -68,9 +83,28 @@ export default function ContactUsPage() {
               </h2>
 
               <div className="space-y-4 text-xs sm:text-sm text-[#4A4458]">
+                {isSettingsLoading ? (
+                  <div className="space-y-4 animate-pulse" aria-label="Loading contact details">
+                    {[1, 2, 3, 4].map((n) => (
+                      <div
+                        key={n}
+                        className="flex items-start gap-3.5 p-3.5 rounded-2xl bg-[#fffcf6] border border-[#E7DEC8]"
+                      >
+                        <div className="w-9 h-9 rounded-xl bg-[#EFE8D8] shrink-0" />
+                        <div className="flex-1 space-y-2">
+                          <div className="h-3 w-28 rounded bg-[#EFE8D8]" />
+                          <div className="h-4 w-44 rounded bg-[#EFE8D8]" />
+                          <div className="h-3 w-36 rounded bg-[#EFE8D8]" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <>
                 {/* Email Card */}
+                {email && (
                 <a
-                  href="mailto:support@bahakids.com"
+                  href={`mailto:${email}`}
                   className="flex items-start gap-3.5 p-3.5 rounded-2xl bg-[#fffcf6] border border-[#E7DEC8] hover:border-[#0D03AE] transition-colors group"
                 >
                   <div className="w-9 h-9 rounded-xl bg-[#EDE5FA] text-[#0D03AE] flex items-center justify-center shrink-0">
@@ -79,15 +113,17 @@ export default function ContactUsPage() {
                   <div>
                     <span className="text-[11px] text-[#786C65] block font-medium">Customer Support Email</span>
                     <strong className="text-neutral-900 group-hover:text-[#0D03AE] transition-colors">
-                      support@bahakids.com
+                      {email}
                     </strong>
                     <p className="text-[11px] text-[#786C65] mt-0.5">Average response within 3 hours</p>
                   </div>
                 </a>
+                )}
 
                 {/* Phone & WhatsApp Card */}
+                {phone && (
                 <a
-                  href="tel:+919876543210"
+                  href={`tel:${phone}`}
                   className="flex items-start gap-3.5 p-3.5 rounded-2xl bg-[#fffcf6] border border-[#E7DEC8] hover:border-[#0D03AE] transition-colors group"
                 >
                   <div className="w-9 h-9 rounded-xl bg-[#FFE4CF] text-[#DC5513] flex items-center justify-center shrink-0">
@@ -96,11 +132,12 @@ export default function ContactUsPage() {
                   <div>
                     <span className="text-[11px] text-[#786C65] block font-medium">Helpline &amp; WhatsApp</span>
                     <strong className="text-neutral-900 group-hover:text-[#DC5513] transition-colors">
-                      +91 98765 43210
+                      {phone}
                     </strong>
                     <p className="text-[11px] text-[#786C65] mt-0.5">Available on call &amp; instant WhatsApp chat</p>
                   </div>
                 </a>
+                )}
 
                 {/* Operating Hours */}
                 <div className="flex items-start gap-3.5 p-3.5 rounded-2xl bg-[#fffcf6] border border-[#E7DEC8]">
@@ -115,6 +152,7 @@ export default function ContactUsPage() {
                 </div>
 
                 {/* Office Address */}
+                {address && (
                 <div className="flex items-start gap-3.5 p-3.5 rounded-2xl bg-[#fffcf6] border border-[#E7DEC8]">
                   <div className="w-9 h-9 rounded-xl bg-[#FCE4E8] text-[#B84C6B] flex items-center justify-center shrink-0">
                     <MapPin className="w-4 h-4" />
@@ -122,11 +160,13 @@ export default function ContactUsPage() {
                   <div>
                     <span className="text-[11px] text-[#786C65] block font-medium">Fulfillment Center &amp; HQ</span>
                     <p className="text-xs text-neutral-900 font-semibold leading-relaxed">
-                      Baha Kids Retail Pvt. Ltd.<br />
-                      Sector 44, Institutional Area, Gurugram, Haryana - 122003, India
+                      {address}
                     </p>
                   </div>
                 </div>
+                )}
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -158,7 +198,7 @@ export default function ContactUsPage() {
                       <input
                         type="text"
                         required
-                        placeholder="e.g. Sneha Roy"
+                        placeholder="Enter your full name"
                         value={formData.name}
                         onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                         className="w-full px-3.5 py-2.5 rounded-xl border border-[#E7DEC8] bg-[#fffcf6] text-xs sm:text-sm text-neutral-900 focus:outline-none focus:border-[#0D03AE]"
@@ -172,7 +212,7 @@ export default function ContactUsPage() {
                       <input
                         type="email"
                         required
-                        placeholder="e.g. sneha@example.com"
+                        placeholder="Enter your email address"
                         value={formData.email}
                         onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                         className="w-full px-3.5 py-2.5 rounded-xl border border-[#E7DEC8] bg-[#fffcf6] text-xs sm:text-sm text-neutral-900 focus:outline-none focus:border-[#0D03AE]"
@@ -187,7 +227,7 @@ export default function ContactUsPage() {
                       </label>
                       <input
                         type="tel"
-                        placeholder="10-digit mobile number"
+                        placeholder="Enter your phone number"
                         value={formData.phone}
                         onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                         className="w-full px-3.5 py-2.5 rounded-xl border border-[#E7DEC8] bg-[#fffcf6] text-xs sm:text-sm text-neutral-900 focus:outline-none focus:border-[#0D03AE]"
@@ -200,7 +240,7 @@ export default function ContactUsPage() {
                       </label>
                       <input
                         type="text"
-                        placeholder="e.g. #BK-82914"
+                        placeholder="Enter your order ID"
                         value={formData.orderId}
                         onChange={(e) => setFormData({ ...formData, orderId: e.target.value })}
                         className="w-full px-3.5 py-2.5 rounded-xl border border-[#E7DEC8] bg-[#fffcf6] text-xs sm:text-sm text-neutral-900 focus:outline-none focus:border-[#0D03AE]"
@@ -241,10 +281,20 @@ export default function ContactUsPage() {
 
                   <button
                     type="submit"
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-full bg-[#0D03AE] hover:bg-[#090280] text-white font-primary text-base shadow-sm hover:shadow transition-all active:scale-95 cursor-pointer"
+                    disabled={isSubmitting}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-full bg-[#0D03AE] hover:bg-[#090280] text-white font-primary text-base shadow-sm hover:shadow transition-all active:scale-95 cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
                   >
-                    <Send className="w-4 h-4" />
-                    <span>Send Message</span>
+                    {isSubmitting ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Submitting...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Send className="w-4 h-4" />
+                        <span>Send Message</span>
+                      </>
+                    )}
                   </button>
                 </form>
               )}

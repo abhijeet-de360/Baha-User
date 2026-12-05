@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import Link from "next/link";
 import { useSelector } from "react-redux";
 import type { RootState } from "@/store/store";
+import { STATUS } from "@/store/bannerSlice";
 
 export type BannerSlide = {
   title: string;
@@ -34,7 +36,8 @@ export default function SuperFlowBanner({
   className = "",
   label = "Baha Kids collections",
 }: SuperFlowBannerProps = {}) {
-  const { banners } = useSelector((state: RootState) => state.banner);
+  const { banners, status } = useSelector((state: RootState) => state.banner);
+  const isLoading = !propSlides && status === STATUS.LOADING && banners.length === 0;
 
   const slides: BannerSlide[] = useMemo(() => {
     if (propSlides && propSlides.length > 0) return propSlides;
@@ -100,6 +103,22 @@ export default function SuperFlowBanner({
     const id = setInterval(() => go(active + 1), Math.max(interval, 3000));
     return () => clearInterval(id);
   }, [active, autoPlay, interval, paused, reduced, visible, slides.length, go]);
+
+  if (isLoading) {
+    return (
+      <section
+        className={`relative isolate w-full md:aspect-[20/9] max-md:aspect-[1086/1448] overflow-hidden bg-[#FCF6E6] animate-pulse ${className}`}
+        style={{ height }}
+        aria-label="Loading banner"
+      >
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 px-6 text-center">
+          <div className="h-8 sm:h-12 w-3/4 max-w-xl rounded-xl bg-[#E9DFCF]/70" />
+          <div className="h-4 w-2/3 max-w-md rounded-lg bg-[#E9DFCF]/60" />
+          <div className="h-10 w-36 rounded-full bg-[#E9DFCF]/80 mt-2" />
+        </div>
+      </section>
+    );
+  }
 
   if (!slides.length) return null;
   const layers = previous !== null && slides[previous] ? [previous, active] : [active];
@@ -211,7 +230,7 @@ export default function SuperFlowBanner({
                   {slide.description}
                 </p>
               )}
-              <a
+              <Link
                 href={slide.ctaHref || "/products"}
                 className="group mt-5 sm:mt-6 lg:mt-7 inline-flex min-h-10 sm:min-h-11 lg:min-h-12 items-center gap-3 lg:gap-3.5 rounded-full bg-brand-primary border-2 border-brand-primary py-1 pr-1 pl-5 sm:py-1.5 sm:pr-1.5 sm:pl-6 lg:py-1.5 lg:pr-1.5 lg:pl-7 font-secondary text-xs sm:text-sm font-semibold text-white shadow-md transition-all duration-300 hover:-translate-y-0.5 hover:bg-brand-accent hover:border-brand-accent hover:shadow-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-primary"
               >
@@ -233,7 +252,7 @@ export default function SuperFlowBanner({
                     />
                   </svg>
                 </span>
-              </a>
+              </Link>
             </div>
           </div>
         );

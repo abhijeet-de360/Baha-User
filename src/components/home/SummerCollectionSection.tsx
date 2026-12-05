@@ -9,6 +9,9 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 
 gsap.registerPlugin(ScrollTrigger);
 import { useGSAP } from "@gsap/react";
+import { useSelector } from "react-redux";
+import type { RootState } from "@/store/store";
+import { STATUS } from "@/store/homePageBuilderSlice";
 
 export interface SummerProductItem {
   id: string | number;
@@ -172,7 +175,7 @@ function SummerProductCard({
   const handleMouseEnter = () => {
     if (videoRef.current) {
       videoRef.current.currentTime = 0;
-      videoRef.current.play().catch(() => {});
+      videoRef.current.play().catch(() => { });
     }
   };
 
@@ -264,14 +267,41 @@ function SummerProductCard({
 }
 
 export default function SummerCollectionSection({
-  products = DEFAULT_SUMMER_PRODUCTS,
+  products,
 }: {
   products?: SummerProductItem[];
 }) {
   const sectionRef = useRef<HTMLElement>(null);
+  const { data, status } = useSelector((state: RootState) => state.homePageBuilder);
+  const section3 = data?.section3;
+
+  const displayTitle = section3?.titleLine1 || "Summer";
+  const displayHighlight = section3?.titleLine2 || "Collection's";
+
+  const apiProducts: SummerProductItem[] = (section3?.products || []).map((p: any, idx: number) => {
+    const firstOpt = p?.variants?.[0]?.options?.[0];
+    const orig = Number(firstOpt?.price ?? 0);
+    const disc = Number(firstOpt?.discountPrice ?? orig);
+    const pct = orig > 0 && disc < orig ? Math.round(((orig - disc) / orig) * 100) : 0;
+    return {
+      id: p?._id || idx,
+      category: section3?.subCategories?.[0]?.name || section3?.categories?.[0]?.name || "",
+      name: p?.name || "",
+      price: disc,
+      originalPrice: orig,
+      discount: pct > 0 ? `${pct}% OFF` : "",
+      image: p?.variants?.[0]?.images?.[0]?.imageUrl || "",
+      hoverImage: p?.variants?.[0]?.images?.[1]?.imageUrl || undefined,
+      link: p?.slug ? `/products/${p.slug}` : "/products",
+    };
+  });
+
+  const displayProducts = products && products.length > 0 ? products : apiProducts;
+  const isLoading = !products && status === STATUS.LOADING && displayProducts.length === 0;
 
   useGSAP(
     () => {
+      if (!sectionRef.current || displayProducts.length === 0) return;
       // Header Animation
       gsap.fromTo(
         ".summer-header",
@@ -306,8 +336,36 @@ export default function SummerCollectionSection({
         }
       );
     },
-    { scope: sectionRef }
+    { scope: sectionRef, dependencies: [displayProducts.length] }
   );
+
+  if (isLoading) {
+    return (
+      <section
+        ref={sectionRef}
+        className="relative w-full bg-white py-10 sm:py-14 md:py-16"
+        aria-label="Loading summer collection"
+      >
+        <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 animate-pulse space-y-8">
+          <div className="flex items-center justify-between">
+            <div className="space-y-2">
+              <div className="h-8 w-36 rounded-xl bg-[#FCF6E6]" />
+              <div className="h-10 w-52 rounded-xl bg-[#FCF6E6]" />
+            </div>
+            <div className="h-9 w-32 rounded-full bg-[#FCF6E6]" />
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-6">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <div
+                key={n}
+                className="aspect-[3/4] rounded-2xl bg-[#FCF6E6]"
+              />
+            ))}
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section
@@ -319,10 +377,10 @@ export default function SummerCollectionSection({
         <div className="summer-header flex items-center justify-between mb-6 sm:mb-8 md:mb-10 opacity-0">
           <div className="flex flex-col">
             <h2 className="font-['Didot',_'Playfair_Display',_'Times_New_Roman',_Georgia,_serif] italic font-semibold text-2xl sm:text-3xl md:text-4xl text-[#0D03AE] leading-tight tracking-tight">
-              Summer
+              {displayTitle}
             </h2>
             <span className="font-primary text-3xl sm:text-4xl md:text-5xl lg:text-[52px] text-[#DC5513] font-normal leading-none -mt-1 sm:-mt-1.5">
-              Collection&apos;s
+              {displayHighlight}
             </span>
           </div>
 
@@ -341,7 +399,7 @@ export default function SummerCollectionSection({
 
         {/* 5-Column Grid: 2 on mobile, 3 on sm, 4 on md, max 5 on lg */}
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-x-4 sm:gap-x-5 lg:gap-x-6 gap-y-7 sm:gap-y-9 md:gap-y-10">
-          {products.map((item, index) => {
+          {displayProducts.map((item, index) => {
             const visibilityClass = index >= 10 ? "lg:hidden" : "";
             return (
               <SummerProductCard

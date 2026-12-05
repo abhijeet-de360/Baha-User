@@ -8,6 +8,7 @@ import { Footer } from "@/components/Footer";
 import { SmoothScrollProvider } from "@/components/SmoothScrollProvider";
 import { ReduxProvider } from "@/components/ReduxProvider";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
+import { Toaster } from "sonner";
 
 const jost = Jost({
   subsets: ["latin"],
@@ -49,6 +50,13 @@ export default function RootLayout({
           <Footer />
           {/* Mobile Bottom Navigation Bar */}
           <MobileBottomNav />
+          <Toaster
+            position="top-right"
+            toastOptions={{
+              className:
+                "!bg-white/70 !backdrop-blur-xl !text-[#292240] !border !border-white/60 !rounded-2xl !shadow-[0_12px_32px_rgba(13,3,174,0.12)] !font-secondary !text-sm !px-4 !py-3",
+            }}
+          />
           </SmoothScrollProvider>
         </ReduxProvider>
       </body>

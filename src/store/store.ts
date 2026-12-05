@@ -5,6 +5,11 @@ import blogReducer from "./blogSlice";
 import faqReducer from "./faqSlice";
 import bannerReducer from "./bannerSlice";
 import categoryReducer from "./categorySlice";
+import newsletterReducer from "./newsletterSlice";
+import contactUsReducer from "./contactUsSlice";
+import homePageBuilderReducer from "./homePageBuilderSlice";
+import testimonialReducer from "./testimonialSlice";
+import productReducer from "./productSlice";
 
 export const store = configureStore({
   reducer: {
@@ -14,6 +19,11 @@ export const store = configureStore({
     faq: faqReducer,
     banner: bannerReducer,
     category: categoryReducer,
+    newsletter: newsletterReducer,
+    contactUs: contactUsReducer,
+    homePageBuilder: homePageBuilderReducer,
+    testimonial: testimonialReducer,
+    product: productReducer,
   },
 });
 

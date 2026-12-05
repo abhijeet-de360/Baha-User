@@ -7,6 +7,11 @@ const blogUrl = rootUrl + "/blog";
 const faqUrl = rootUrl + "/faq";
 const bannerUrl = rootUrl + "/heroBanner";
 const categoryUrl = rootUrl + "/category";
+const newsletterUrl = rootUrl + "/newsletter";
+const contactUsUrl = rootUrl + "/contactUs";
+const homePageBuilderUrl = rootUrl + "/homePageBuilder";
+const testimonialUrl = rootUrl + "/testimonial";
+const productUrl = rootUrl + "/product";
 
 async function getAllSettings() {
   return await axios.get(settingsUrl + "/user");
@@ -32,6 +37,33 @@ async function getUserCategories() {
   return await axios.get(`${categoryUrl}/user/list`);
 }
 
+async function createNewsletter(email: string) {
+  return await axios.post(`${newsletterUrl}/create`, { email });
+}
+
+async function createContactUs(data: {
+  name: string;
+  email: string;
+  phone?: string;
+  orderId?: string;
+  subject: string;
+  message: string;
+}) {
+  return await axios.post(`${contactUsUrl}/create`, data);
+}
+
+async function getUserHomePageBuilder() {
+  return await axios.get(`${homePageBuilderUrl}/user`);
+}
+
+async function getUserTestimonials() {
+  return await axios.get(`${testimonialUrl}/user/list`);
+}
+
+async function getProductBySlug(slug: string) {
+  return await axios.get(`${productUrl}/user/slug/${slug}`);
+}
+
 export const service = {
   getAllSettings,
   getAllBlogs,
@@ -39,4 +71,9 @@ export const service = {
   getAllFaqs,
   getUserBanners,
   getUserCategories,
+  createNewsletter,
+  createContactUs,
+  getUserHomePageBuilder,
+  getUserTestimonials,
+  getProductBySlug,
 };
