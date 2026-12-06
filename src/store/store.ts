@@ -10,6 +10,8 @@ import contactUsReducer from "./contactUsSlice";
 import homePageBuilderReducer from "./homePageBuilderSlice";
 import testimonialReducer from "./testimonialSlice";
 import productReducer from "./productSlice";
+import colorReducer from "./colorSlice";
+import sizeReducer from "./sizeSlice";
 
 export const store = configureStore({
   reducer: {
@@ -24,6 +26,8 @@ export const store = configureStore({
     homePageBuilder: homePageBuilderReducer,
     testimonial: testimonialReducer,
     product: productReducer,
+    color: colorReducer,
+    size: sizeReducer,
   },
 });
 

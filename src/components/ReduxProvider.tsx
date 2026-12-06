@@ -8,6 +8,8 @@ import { getUserBanners } from "@/store/bannerSlice";
 import { getUserCategories } from "@/store/categorySlice";
 import { getUserHomePageBuilder } from "@/store/homePageBuilderSlice";
 import { getUserTestimonials } from "@/store/testimonialSlice";
+import { getUserColors } from "@/store/colorSlice";
+import { getUserSizes } from "@/store/sizeSlice";
 
 function AppInitializer({ children }: { children: React.ReactNode }) {
   useEffect(() => {
@@ -16,6 +18,8 @@ function AppInitializer({ children }: { children: React.ReactNode }) {
     store.dispatch(getUserCategories());
     store.dispatch(getUserHomePageBuilder());
     store.dispatch(getUserTestimonials());
+    store.dispatch(getUserColors());
+    store.dispatch(getUserSizes());
   }, []);
 
   return <>{children}</>;

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useRef, useEffect, Suspense } from "react";
+import { useState, useMemo, useRef, useEffect, Suspense } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -12,9 +12,11 @@ import {
   ChevronDown,
   ShoppingBag,
 } from "lucide-react";
-import { LiquidGlass } from "@/components/ui/liquid-glass";
-import { PRODUCTS, Product } from "@/data/products";
+import type { Product } from "@/data/products";
 import { useScrollLock } from "@/lib/scroll-lock";
+import { useDispatch, useSelector } from "react-redux";
+import type { AppDispatch, RootState } from "@/store/store";
+import { getUserProducts, STATUS } from "@/store/productSlice";
 
 function CatalogProductCard({
   product,
@@ -28,7 +30,7 @@ function CatalogProductCard({
   const handleMouseEnter = () => {
     if (videoRef.current) {
       videoRef.current.currentTime = 0;
-      videoRef.current.play().catch(() => {});
+      videoRef.current.play().catch(() => { });
     }
   };
 
@@ -160,6 +162,11 @@ function CatalogProductCard({
 }
 
 function ProductsContent() {
+  const dispatch = useDispatch<AppDispatch>();
+  const { products: apiProducts, listStatus } = useSelector((state: RootState) => state.product);
+  const { colors: apiColors } = useSelector((state: RootState) => state.color);
+  const { sizes: apiSizes } = useSelector((state: RootState) => state.size);
+  const { categories: apiCategories } = useSelector((state: RootState) => state.category);
   const searchParams = useSearchParams();
   const [selectedGender, setSelectedGender] = useState<string>("All");
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
@@ -186,18 +193,33 @@ function ProductsContent() {
   useEffect(() => {
     const genderParam = searchParams.get("gender");
     const categoryParam = searchParams.get("category");
+    const subCategoryParam = searchParams.get("subCategory");
     const sizeParam = searchParams.get("size");
 
     if (genderParam) {
       setSelectedGender(genderParam);
+    } else if (categoryParam) {
+      setSelectedGender(categoryParam);
     }
-    if (categoryParam) {
-      setSelectedCategory(categoryParam);
+    if (subCategoryParam) {
+      setSelectedCategory(subCategoryParam);
     }
     if (sizeParam) {
       setSelectedSize(sizeParam);
     }
   }, [searchParams]);
+
+  useEffect(() => {
+    dispatch(
+      getUserProducts({
+        category: selectedGender !== "All" ? selectedGender : undefined,
+        subCategory: selectedCategory !== "All" ? selectedCategory : undefined,
+        size: selectedSize !== "All" ? selectedSize : undefined,
+        color: selectedColor !== "All" ? selectedColor : undefined,
+        sort: sortBy,
+      })
+    );
+  }, [dispatch, selectedGender, selectedCategory, selectedSize, selectedColor, sortBy]);
 
   // Accordion Expand/Collapse States (1st section Color open by default, rest closed)
   const [openSections, setOpenSections] = useState<{ [key: string]: boolean }>({
@@ -211,50 +233,81 @@ function ProductsContent() {
     setOpenSections((prev) => ({ ...prev, [section]: !prev[section] }));
   };
 
-  const categories = ["All", ...Array.from(new Set(PRODUCTS.map((p) => p.category)))];
-  const genders = ["All", "Girls", "Boys", "Unisex"];
-  const sizes = ["All", "0-3M", "3-6M", "6-12M", "12-18M", "18-24M", "2-3Y", "3-4Y"];
+  const mappedProducts: Product[] = useMemo(() => {
+    return (apiProducts || []).map((p: any) => {
+      const firstOpt = p?.variants?.[0]?.options?.[0];
+      const origPrice = Number(firstOpt?.price ?? 0);
+      const discPrice = Number(firstOpt?.discountPrice ?? origPrice);
+      const pct =
+        origPrice > 0 && discPrice < origPrice
+          ? Math.round(((origPrice - discPrice) / origPrice) * 100)
+          : 0;
+      const images = (p?.variants || [])
+        .flatMap((v: any) => (v.images || []).map((img: any) => img?.imageUrl))
+        .filter(Boolean);
+      const sizesList = (p?.variants || []).flatMap((v: any) =>
+        (v.options || []).map((o: any) => ({
+          label: o?.size?.name || "Free Size",
+          age: o?.size?.name || "",
+          inStock: (o?.stock ?? 1) > 0,
+        }))
+      );
+      const colorsList = (p?.variants || [])
+        .map((v: any) => v?.color)
+        .filter(Boolean)
+        .map((c: any) => ({
+          name: c.name || "Color",
+          hex: c.hexCode || "#0D03AE",
+        }));
 
-  // Distinct colors palette matching your design reference
-  const availableColors = useMemo(() => {
-    return [
-      { name: "Navy", hex: "#0E1A40" },
-      { name: "Sky Blue", hex: "#2563EB" },
-      { name: "Pink", hex: "#EC4899" },
-      { name: "Yellow", hex: "#EAB308" },
-      { name: "Green", hex: "#16A34A" },
-      { name: "Cream", hex: "#F5F0E6" },
-      { name: "Lavender", hex: "#C084FC" },
-    ];
-  }, []);
-
-  const filteredProducts = useMemo(() => {
-    return PRODUCTS.filter((p) => {
-      if (selectedGender !== "All" && p.gender !== selectedGender) return false;
-      if (selectedCategory !== "All" && p.category !== selectedCategory) return false;
-      if (
-        selectedSize !== "All" &&
-        !p.sizes.some((s) => s.label === selectedSize && s.inStock)
-      ) {
-        return false;
-      }
-      if (
-        selectedColor !== "All" &&
-        !p.colors?.some((c) =>
-          c.name.toLowerCase().includes(selectedColor.toLowerCase()) ||
-          selectedColor.toLowerCase().includes(c.name.toLowerCase())
-        )
-      ) {
-        return false;
-      }
-      return true;
-    }).sort((a, b) => {
-      if (sortBy === "price-low") return a.price - b.price;
-      if (sortBy === "price-high") return b.price - a.price;
-      if (sortBy === "rating") return b.rating - a.rating;
-      return 0; // featured default
+      return {
+        id: p.slug || p._id,
+        slug: p.slug || p._id,
+        name: p.name || "",
+        tagline: p.metaDescription || p.description || "",
+        category: p.subCategory?.[0]?.name || p.category?.[0]?.name || "All",
+        gender: "Unisex",
+        price: discPrice,
+        originalPrice: origPrice,
+        discount: pct > 0 ? `${pct}% OFF` : "",
+        images,
+        sizes: sizesList,
+        colors: colorsList,
+        description: p.description || "",
+        fabric: p.fabric || "",
+        features: [],
+        careInstructions: p.careInstructions ? [p.careInstructions] : [],
+        inStock: (firstOpt?.stock ?? 1) > 0,
+        sku: firstOpt?.sku || "",
+        rating: p.averageRating || 0,
+        reviewsCount: p.totalReviews || 0,
+        badge: p.newArrival ? "New Arrival" : undefined,
+        reviews: [],
+      };
     });
-  }, [selectedGender, selectedCategory, selectedSize, selectedColor, sortBy]);
+  }, [apiProducts]);
+
+  const categories = ["All", ...Array.from(new Set(mappedProducts.map((p) => p.category)))];
+  const genders = useMemo(() => {
+    const topCats = (apiCategories || [])
+      .filter((c: any) => c.type !== "subCategory")
+      .map((c: any) => c.name)
+      .filter(Boolean);
+    return ["All", ...Array.from(new Set(topCats))];
+  }, [apiCategories]);
+
+  const sizes = useMemo(() => {
+    return ["All", ...(apiSizes || []).map((s: any) => s.name).filter(Boolean)];
+  }, [apiSizes]);
+
+  const availableColors = useMemo(() => {
+    return (apiColors || []).map((c: any) => ({
+      name: c.name,
+      hex: c.hexCode || "#0D03AE",
+    }));
+  }, [apiColors]);
+
+  const filteredProducts = mappedProducts;
 
   const resetFilters = () => {
     setSelectedGender("All");
@@ -269,227 +322,218 @@ function ProductsContent() {
     selectedSize !== "All" ||
     selectedColor !== "All";
 
-// Filter content component for desktop sidebar & mobile drawer
-interface FilterContentProps {
-  openSections: { [key: string]: boolean };
-  toggleSection: (section: string) => void;
-  availableColors: { name: string; hex: string }[];
-  selectedColor: string;
-  setSelectedColor: (c: string) => void;
-  genders: string[];
-  selectedGender: string;
-  setSelectedGender: (g: string) => void;
-  categories: string[];
-  selectedCategory: string;
-  setSelectedCategory: (c: string) => void;
-  sizes: string[];
-  selectedSize: string;
-  setSelectedSize: (s: string) => void;
-}
+  // Filter content component for desktop sidebar & mobile drawer
+  interface FilterContentProps {
+    openSections: { [key: string]: boolean };
+    toggleSection: (section: string) => void;
+    availableColors: { name: string; hex: string }[];
+    selectedColor: string;
+    setSelectedColor: (c: string) => void;
+    genders: string[];
+    selectedGender: string;
+    setSelectedGender: (g: string) => void;
+    categories: string[];
+    selectedCategory: string;
+    setSelectedCategory: (c: string) => void;
+    sizes: string[];
+    selectedSize: string;
+    setSelectedSize: (s: string) => void;
+  }
 
-function FilterContent({
-  openSections,
-  toggleSection,
-  availableColors,
-  selectedColor,
-  setSelectedColor,
-  genders,
-  selectedGender,
-  setSelectedGender,
-  categories,
-  selectedCategory,
-  setSelectedCategory,
-  sizes,
-  selectedSize,
-  setSelectedSize,
-}: FilterContentProps) {
-  return (
-    <div className="space-y-4 text-xs sm:text-sm divide-y divide-[#E7DEC8]">
-      {/* 1. Color Filter Accordion */}
-      <div className="pt-2">
-        <button
-          type="button"
-          onClick={() => toggleSection("color")}
-          className="w-full flex items-center justify-between py-2 text-left cursor-pointer group"
-        >
-          <span className="font-semibold text-sm text-[#292240] group-hover:text-[#0D03AE] transition-colors">
-            Color
-          </span>
-          <ChevronDown
-            className={`w-4 h-4 text-neutral-500 transition-transform duration-200 ${
-              openSections.color ? "rotate-180" : ""
-            }`}
-          />
-        </button>
+  function FilterContent({
+    openSections,
+    toggleSection,
+    availableColors,
+    selectedColor,
+    setSelectedColor,
+    genders,
+    selectedGender,
+    setSelectedGender,
+    categories,
+    selectedCategory,
+    setSelectedCategory,
+    sizes,
+    selectedSize,
+    setSelectedSize,
+  }: FilterContentProps) {
+    return (
+      <div className="space-y-4 text-xs sm:text-sm divide-y divide-[#E7DEC8]">
+        {/* 1. Color Filter Accordion */}
+        <div className="pt-2">
+          <button
+            type="button"
+            onClick={() => toggleSection("color")}
+            className="w-full flex items-center justify-between py-2 text-left cursor-pointer group"
+          >
+            <span className="font-semibold text-sm text-[#292240] group-hover:text-[#0D03AE] transition-colors">
+              Color
+            </span>
+            <ChevronDown
+              className={`w-4 h-4 text-neutral-500 transition-transform duration-200 ${openSections.color ? "rotate-180" : ""
+                }`}
+            />
+          </button>
 
-        {openSections.color && (
-          <div className="pt-2 pb-3">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              {availableColors.map((color) => {
-                const isSelected = selectedColor === color.name;
+          {openSections.color && (
+            <div className="pt-2 pb-3">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                {availableColors.map((color) => {
+                  const isSelected = selectedColor === color.name;
+                  return (
+                    <button
+                      key={color.name}
+                      type="button"
+                      title={color.name}
+                      onClick={() => setSelectedColor(isSelected ? "All" : color.name)}
+                      className={`relative w-7 h-7 rounded-full transition-all cursor-pointer shadow-xs ${isSelected
+                          ? "ring-2 ring-offset-2 ring-[#0D03AE] scale-110"
+                          : "hover:scale-110"
+                        }`}
+                      style={{ backgroundColor: color.hex }}
+                    >
+                      {isSelected && (
+                        <span className="absolute inset-0 flex items-center justify-center">
+                          <Check
+                            className={`w-3.5 h-3.5 stroke-[3] ${color.name === "Cream" || color.name === "Yellow"
+                                ? "text-neutral-900"
+                                : "text-white"
+                              }`}
+                          />
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              {selectedColor !== "All" && (
+                <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#786C65]">
+                  <span>
+                    Selected: <strong className="text-neutral-900">{selectedColor}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedColor("All")}
+                    className="text-[#DC5513] hover:underline cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* 2. Shopping For (Gender) Accordion */}
+        <div className="pt-4">
+          <button
+            type="button"
+            onClick={() => toggleSection("gender")}
+            className="w-full flex items-center justify-between py-2 text-left cursor-pointer group"
+          >
+            <span className="font-semibold text-sm text-[#292240] group-hover:text-[#0D03AE] transition-colors">
+              Shopping For
+            </span>
+            <ChevronDown
+              className={`w-4 h-4 text-neutral-500 transition-transform duration-200 ${openSections.gender ? "rotate-180" : ""
+                }`}
+            />
+          </button>
+
+          {openSections.gender && (
+            <div className="pt-2 pb-3 flex flex-wrap gap-1.5">
+              {genders.map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => setSelectedGender(g)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-all cursor-pointer ${selectedGender === g
+                      ? "border-[#0D03AE] bg-[#0D03AE] text-white shadow-xs"
+                      : "border-[#E7DEC8] bg-[#fffcf6] text-[#4A4458] hover:border-[#0D03AE]"
+                    }`}
+                >
+                  {g}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* 4. Categories Accordion */}
+        <div className="pt-4">
+          <button
+            type="button"
+            onClick={() => toggleSection("category")}
+            className="w-full flex items-center justify-between py-2 text-left cursor-pointer group"
+          >
+            <span className="font-semibold text-sm text-[#292240] group-hover:text-[#0D03AE] transition-colors">
+              Categories
+            </span>
+            <ChevronDown
+              className={`w-4 h-4 text-neutral-500 transition-transform duration-200 ${openSections.category ? "rotate-180" : ""
+                }`}
+            />
+          </button>
+
+          {openSections.category && (
+            <div className="pt-2 pb-3 space-y-1">
+              {categories.map((c) => {
+                const isSelected = selectedCategory === c;
                 return (
                   <button
-                    key={color.name}
+                    key={c}
                     type="button"
-                    title={color.name}
-                    onClick={() => setSelectedColor(isSelected ? "All" : color.name)}
-                    className={`relative w-7 h-7 rounded-full transition-all cursor-pointer shadow-xs ${
-                      isSelected
-                        ? "ring-2 ring-offset-2 ring-[#0D03AE] scale-110"
-                        : "hover:scale-110"
-                    }`}
-                    style={{ backgroundColor: color.hex }}
+                    onClick={() => setSelectedCategory(c)}
+                    className={`w-full text-left px-3 py-1.5 rounded-xl text-xs flex items-center justify-between transition-colors cursor-pointer ${isSelected
+                        ? "bg-[#0D03AE] text-white font-semibold"
+                        : "text-[#4A4458] hover:bg-neutral-100"
+                      }`}
                   >
-                    {isSelected && (
-                      <span className="absolute inset-0 flex items-center justify-center">
-                        <Check
-                          className={`w-3.5 h-3.5 stroke-[3] ${
-                            color.name === "Cream" || color.name === "Yellow"
-                              ? "text-neutral-900"
-                              : "text-white"
-                          }`}
-                        />
-                      </span>
-                    )}
+                    <span>{c}</span>
+                    {isSelected && <Check className="w-3.5 h-3.5" />}
                   </button>
                 );
               })}
             </div>
-            {selectedColor !== "All" && (
-              <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#786C65]">
-                <span>
-                  Selected: <strong className="text-neutral-900">{selectedColor}</strong>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedColor("All")}
-                  className="text-[#DC5513] hover:underline cursor-pointer"
-                >
-                  Clear
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+          )}
+        </div>
 
-      {/* 2. Shopping For (Gender) Accordion */}
-      <div className="pt-4">
-        <button
-          type="button"
-          onClick={() => toggleSection("gender")}
-          className="w-full flex items-center justify-between py-2 text-left cursor-pointer group"
-        >
-          <span className="font-semibold text-sm text-[#292240] group-hover:text-[#0D03AE] transition-colors">
-            Shopping For
-          </span>
-          <ChevronDown
-            className={`w-4 h-4 text-neutral-500 transition-transform duration-200 ${
-              openSections.gender ? "rotate-180" : ""
-            }`}
-          />
-        </button>
-
-        {openSections.gender && (
-          <div className="pt-2 pb-3 flex flex-wrap gap-1.5">
-            {genders.map((g) => (
-              <button
-                key={g}
-                type="button"
-                onClick={() => setSelectedGender(g)}
-                className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-all cursor-pointer ${
-                  selectedGender === g
-                    ? "border-[#0D03AE] bg-[#0D03AE] text-white shadow-xs"
-                    : "border-[#E7DEC8] bg-[#fffcf6] text-[#4A4458] hover:border-[#0D03AE]"
+        {/* 5. Age & Size Accordion */}
+        <div className="pt-4">
+          <button
+            type="button"
+            onClick={() => toggleSection("size")}
+            className="w-full flex items-center justify-between py-2 text-left cursor-pointer group"
+          >
+            <span className="font-semibold text-sm text-[#292240] group-hover:text-[#0D03AE] transition-colors">
+              Age &amp; Size
+            </span>
+            <ChevronDown
+              className={`w-4 h-4 text-neutral-500 transition-transform duration-200 ${openSections.size ? "rotate-180" : ""
                 }`}
-              >
-                {g}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+            />
+          </button>
 
-      {/* 4. Categories Accordion */}
-      <div className="pt-4">
-        <button
-          type="button"
-          onClick={() => toggleSection("category")}
-          className="w-full flex items-center justify-between py-2 text-left cursor-pointer group"
-        >
-          <span className="font-semibold text-sm text-[#292240] group-hover:text-[#0D03AE] transition-colors">
-            Categories
-          </span>
-          <ChevronDown
-            className={`w-4 h-4 text-neutral-500 transition-transform duration-200 ${
-              openSections.category ? "rotate-180" : ""
-            }`}
-          />
-        </button>
-
-        {openSections.category && (
-          <div className="pt-2 pb-3 space-y-1">
-            {categories.map((c) => {
-              const isSelected = selectedCategory === c;
-              return (
+          {openSections.size && (
+            <div className="pt-2 pb-3 grid grid-cols-3 gap-1.5">
+              {sizes.map((s) => (
                 <button
-                  key={c}
+                  key={s}
                   type="button"
-                  onClick={() => setSelectedCategory(c)}
-                  className={`w-full text-left px-3 py-1.5 rounded-xl text-xs flex items-center justify-between transition-colors cursor-pointer ${
-                    isSelected
-                      ? "bg-[#0D03AE] text-white font-semibold"
-                      : "text-[#4A4458] hover:bg-neutral-100"
-                  }`}
+                  onClick={() => setSelectedSize(s)}
+                  className={`py-1.5 rounded-xl text-xs text-center border font-medium transition-all cursor-pointer ${selectedSize === s
+                      ? "border-[#0D03AE] bg-[#0D03AE] text-white shadow-xs"
+                      : "border-[#E7DEC8] bg-[#fffcf6] text-[#4A4458] hover:border-[#0D03AE]"
+                    }`}
                 >
-                  <span>{c}</span>
-                  {isSelected && <Check className="w-3.5 h-3.5" />}
+                  {s}
                 </button>
-              );
-            })}
-          </div>
-        )}
+              ))}
+            </div>
+          )}
+        </div>
       </div>
-
-      {/* 5. Age & Size Accordion */}
-      <div className="pt-4">
-        <button
-          type="button"
-          onClick={() => toggleSection("size")}
-          className="w-full flex items-center justify-between py-2 text-left cursor-pointer group"
-        >
-          <span className="font-semibold text-sm text-[#292240] group-hover:text-[#0D03AE] transition-colors">
-            Age &amp; Size
-          </span>
-          <ChevronDown
-            className={`w-4 h-4 text-neutral-500 transition-transform duration-200 ${
-              openSections.size ? "rotate-180" : ""
-            }`}
-          />
-        </button>
-
-        {openSections.size && (
-          <div className="pt-2 pb-3 grid grid-cols-3 gap-1.5">
-            {sizes.map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => setSelectedSize(s)}
-                className={`py-1.5 rounded-xl text-xs text-center border font-medium transition-all cursor-pointer ${
-                  selectedSize === s
-                    ? "border-[#0D03AE] bg-[#0D03AE] text-white shadow-xs"
-                    : "border-[#E7DEC8] bg-[#fffcf6] text-[#4A4458] hover:border-[#0D03AE]"
-                }`}
-              >
-                {s}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
+    );
+  }
 
   return (
     <div className="w-full min-h-screen bg-[#fffcf6] font-secondary">
@@ -599,7 +643,20 @@ function FilterContent({
 
           {/* Right Column: Products Grid (Span 9) */}
           <div className="lg:col-span-9">
-            {filteredProducts.length === 0 ? (
+            {listStatus === STATUS.LOADING ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 sm:gap-5 animate-pulse">
+                {[1, 2, 3, 4, 5, 6].map((n) => (
+                  <div key={n} className="rounded-2xl border border-black/5 bg-white overflow-hidden">
+                    <div className="aspect-square w-full bg-[#FCF6E6]" />
+                    <div className="p-3 space-y-2">
+                      <div className="h-3 w-16 rounded bg-[#FCF6E6]" />
+                      <div className="h-4 w-full rounded bg-[#FCF6E6]" />
+                      <div className="h-4 w-20 rounded bg-[#FCF6E6]" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : filteredProducts.length === 0 ? (
               <div className="w-full py-20 flex flex-col items-center justify-center text-center">
                 <div className="w-16 h-16 rounded-full bg-[#FFE4CF] text-[#DC5513] flex items-center justify-center mb-4 shadow-xs">
                   <Search className="w-8 h-8" />

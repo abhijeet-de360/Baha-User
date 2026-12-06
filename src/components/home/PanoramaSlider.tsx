@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSelector } from "react-redux";
+import Link from "next/link";
 import type { RootState } from "@/store/store";
 import { STATUS } from "@/store/categorySlice";
 import Image from "next/image";
@@ -13,7 +14,7 @@ import { PanoramaEffect } from "./panorama-effect";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
 
-export type PanoramaImage = { src: string; alt: string };
+export type PanoramaImage = { src: string; alt: string; href?: string };
 
 export default function PanoramaSlider({ images: propImages }: { images?: PanoramaImage[] }) {
   const { categories, status } = useSelector((state: RootState) => state.category);
@@ -23,7 +24,14 @@ export default function PanoramaSlider({ images: propImages }: { images?: Panora
     if (propImages && propImages.length > 0) return propImages;
     return categories
       .filter((c) => Boolean(c.image))
-      .map((c) => ({ src: c.image as string, alt: c.name }));
+      .map((c: any) => ({
+        src: c.image as string,
+        alt: c.name,
+        href:
+          c.type === "subCategory"
+            ? `/products?subCategory=${encodeURIComponent(c.slug || c._id)}`
+            : `/products?category=${encodeURIComponent(c.slug || c._id)}`,
+      }));
   }, [propImages, categories]);
 
   const sectionRef = useRef<HTMLElement>(null);
@@ -213,7 +221,9 @@ export default function PanoramaSlider({ images: propImages }: { images?: Panora
             <SwiperSlide key={`${image.src}-${i}`} className="!transition-none [backface-visibility:hidden] [transform-style:preserve-3d]">
               <div className="mx-0.5 aspect-[2/3] overflow-hidden rounded-2xl bg-[#f4f0e8] shadow-sm transform-gpu">
                 {/* Native images allow replaceable remote URLs without domain configuration. */}
-                <img src={image.src} alt={image.alt} loading="eager" decoding="async" draggable={false} className="h-full w-full select-none object-cover transform-gpu" />
+                <Link href={image.href || "/products"} className="block h-full w-full">
+                  <img src={image.src} alt={image.alt} loading="eager" decoding="async" draggable={false} className="h-full w-full select-none object-cover transform-gpu" />
+                </Link>
               </div>
             </SwiperSlide>
           ))}

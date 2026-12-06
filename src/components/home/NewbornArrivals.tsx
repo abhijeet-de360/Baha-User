@@ -106,23 +106,6 @@ export default function NewbornArrivals({
           },
         }
       );
-
-      // Fade in the CTA button at the very end
-      gsap.fromTo(
-        ".newborn-cta",
-        { opacity: 0, y: 25 },
-        {
-          opacity: 1,
-          y: 0,
-          duration: 0.7,
-          delay: 1.1,
-          ease: "power2.out",
-          scrollTrigger: {
-            trigger: sectionRef.current,
-            start: "top 58%",
-          },
-        }
-      );
     },
     { scope: sectionRef, dependencies: [displayItems.length] }
   );
@@ -147,7 +130,6 @@ export default function NewbornArrivals({
               />
             ))}
           </div>
-          <div className="mt-8 sm:mt-10 h-11 w-40 rounded-full bg-[#FCF6E6]" />
         </div>
       </section>
     );
@@ -237,29 +219,6 @@ export default function NewbornArrivals({
                 </Link>
               );
             })}
-          </div>
-
-          {/* Bottom CTA: Show More Button */}
-          <div className="newborn-cta mt-8 sm:mt-10 flex items-center justify-start opacity-0">
-            <Link
-              href="/products"
-              className="group inline-flex min-h-10 sm:min-h-11 items-center gap-3 rounded-full bg-brand-primary border-2 border-brand-primary py-1 pr-1.5 pl-5 sm:py-1.5 sm:pr-2 sm:pl-6 font-secondary text-xs sm:text-sm font-semibold text-white shadow-md transition-all duration-300 hover:-translate-y-0.5 hover:bg-brand-accent hover:border-brand-accent hover:shadow-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-primary"
-            >
-              Show More
-              <span
-                aria-hidden="true"
-                className="grid h-7 w-7 sm:h-8 sm:w-8 place-items-center rounded-full bg-white text-brand-primary transition-transform duration-300 group-hover:rotate-45 shrink-0"
-              >
-                <svg
-                  className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.5]"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M7 17L17 7M17 7H9M17 7V15" />
-                </svg>
-              </span>
-            </Link>
           </div>
         </div>
 

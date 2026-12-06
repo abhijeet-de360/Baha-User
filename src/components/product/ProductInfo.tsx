@@ -148,11 +148,10 @@ export function ProductInfo({ product }: ProductInfoProps) {
                   type="button"
                   onClick={() => setSelectedColor(color)}
                   aria-label={`Select color ${color.name}`}
-                  className={`group relative w-9 h-9 rounded-full p-0.5 border-2 transition-all cursor-pointer flex items-center justify-center ${
-                    isSelected
-                      ? "border-[#0D03AE] scale-110 shadow-sm"
-                      : "border-black/10 hover:border-black/30"
-                  }`}
+                  className={`group relative w-9 h-9 rounded-full p-0.5 border-2 transition-all cursor-pointer flex items-center justify-center ${isSelected
+                    ? "border-[#0D03AE] scale-110 shadow-sm"
+                    : "border-black/10 hover:border-black/30"
+                    }`}
                 >
                   <span
                     className="w-full h-full rounded-full border border-black/10 block shadow-inner"
@@ -198,13 +197,12 @@ export function ProductInfo({ product }: ProductInfoProps) {
                 type="button"
                 disabled={!size.inStock}
                 onClick={() => setSelectedSize(size)}
-                className={`relative py-2.5 px-2 rounded-xl text-xs font-semibold flex flex-col items-center justify-center transition-all cursor-pointer border ${
-                  !size.inStock
-                    ? "bg-neutral-100 border-neutral-200 text-neutral-300 line-through cursor-not-allowed"
-                    : isSelected
+                className={`relative py-2.5 px-2 rounded-xl text-xs font-semibold flex flex-col items-center justify-center transition-all cursor-pointer border ${!size.inStock
+                  ? "bg-neutral-100 border-neutral-200 text-neutral-300 line-through cursor-not-allowed"
+                  : isSelected
                     ? "bg-[#0D03AE] border-[#0D03AE] text-white shadow-md scale-102"
                     : "bg-white border-neutral-200 text-neutral-800 hover:border-[#0D03AE]/50 hover:bg-[#FFF8E0]/30"
-                }`}
+                  }`}
               >
                 <span>{size.label}</span>
                 <span className={`text-[10px] font-normal ${isSelected ? "text-white/80" : "text-neutral-500"}`}>
@@ -259,11 +257,10 @@ export function ProductInfo({ product }: ProductInfoProps) {
         <button
           type="button"
           onClick={handleAddToCart}
-          className={`w-full sm:flex-1 h-[52px] min-h-[52px] px-6 rounded-2xl font-semibold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md shrink-0 ${
-            addedToCart
-              ? "bg-emerald-600 text-white"
-              : "bg-[#DC5513] hover:bg-[#c2460c] active:scale-98 text-white"
-          }`}
+          className={`w-full sm:flex-1 h-[52px] min-h-[52px] px-6 rounded-2xl font-semibold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md shrink-0 ${addedToCart
+            ? "bg-emerald-600 text-white"
+            : "bg-[#DC5513] hover:bg-[#c2460c] active:scale-98 text-white"
+            }`}
         >
           {addedToCart ? (
             <>
@@ -343,9 +340,8 @@ export function ProductInfo({ product }: ProductInfoProps) {
           >
             <span>Product Highlights &amp; Thoughtful Details</span>
             <ChevronDown
-              className={`w-4 h-4 text-neutral-500 transition-transform duration-200 ${
-                openAccordion === "features" ? "rotate-180" : ""
-              }`}
+              className={`w-4 h-4 text-neutral-500 transition-transform duration-200 ${openAccordion === "features" ? "rotate-180" : ""
+                }`}
             />
           </button>
           {openAccordion === "features" && (
@@ -369,9 +365,8 @@ export function ProductInfo({ product }: ProductInfoProps) {
           >
             <span>Fabric Composition &amp; Gentle Care</span>
             <ChevronDown
-              className={`w-4 h-4 text-neutral-500 transition-transform duration-200 ${
-                openAccordion === "fabric" ? "rotate-180" : ""
-              }`}
+              className={`w-4 h-4 text-neutral-500 transition-transform duration-200 ${openAccordion === "fabric" ? "rotate-180" : ""
+                }`}
             />
           </button>
           {openAccordion === "fabric" && (
@@ -398,9 +393,8 @@ export function ProductInfo({ product }: ProductInfoProps) {
           >
             <span>Shipping, Delivery &amp; Exchanges</span>
             <ChevronDown
-              className={`w-4 h-4 text-neutral-500 transition-transform duration-200 ${
-                openAccordion === "shipping" ? "rotate-180" : ""
-              }`}
+              className={`w-4 h-4 text-neutral-500 transition-transform duration-200 ${openAccordion === "shipping" ? "rotate-180" : ""
+                }`}
             />
           </button>
           {openAccordion === "shipping" && (

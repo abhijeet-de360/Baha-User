@@ -12,6 +12,8 @@ const contactUsUrl = rootUrl + "/contactUs";
 const homePageBuilderUrl = rootUrl + "/homePageBuilder";
 const testimonialUrl = rootUrl + "/testimonial";
 const productUrl = rootUrl + "/product";
+const colorUrl = rootUrl + "/color";
+const sizeUrl = rootUrl + "/size";
 
 async function getAllSettings() {
   return await axios.get(settingsUrl + "/user");
@@ -64,6 +66,27 @@ async function getProductBySlug(slug: string) {
   return await axios.get(`${productUrl}/user/slug/${slug}`);
 }
 
+async function getUserProducts(params?: {
+  category?: string;
+  subCategory?: string;
+  size?: string;
+  color?: string;
+  sort?: string;
+  keyword?: string;
+  limit?: number;
+  offset?: number;
+}) {
+  return await axios.get(`${productUrl}/user/list`, { params });
+}
+
+async function getUserColors() {
+  return await axios.get(`${colorUrl}/list`);
+}
+
+async function getUserSizes() {
+  return await axios.get(`${sizeUrl}/list`);
+}
+
 export const service = {
   getAllSettings,
   getAllBlogs,
@@ -76,4 +99,7 @@ export const service = {
   getUserHomePageBuilder,
   getUserTestimonials,
   getProductBySlug,
+  getUserProducts,
+  getUserColors,
+  getUserSizes,
 };
