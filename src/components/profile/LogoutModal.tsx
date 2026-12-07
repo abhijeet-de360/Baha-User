@@ -1,6 +1,10 @@
 "use client";
 
 import React, { useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { useDispatch } from "react-redux";
+import type { AppDispatch } from "@/store/store";
+import { logout } from "@/store/authSlice";
 import { LogOut, X, AlertCircle } from "lucide-react";
 import { useScrollLock } from "@/lib/scroll-lock";
 
@@ -11,6 +15,8 @@ interface LogoutModalProps {
 }
 
 export function LogoutModal({ isOpen, onClose, onConfirm }: LogoutModalProps) {
+  const router = useRouter();
+  const dispatch = useDispatch<AppDispatch>();
   useScrollLock(isOpen);
 
   useEffect(() => {
@@ -26,10 +32,12 @@ export function LogoutModal({ isOpen, onClose, onConfirm }: LogoutModalProps) {
   if (!isOpen) return null;
 
   const handleLogout = () => {
+    dispatch(logout());
     if (onConfirm) {
       onConfirm();
     }
     onClose();
+    router.push("/");
   };
 
   return (

@@ -1,10 +1,14 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import Image from "next/image";
-import { X, ArrowRight, ShieldCheck, Sparkles, Edit2, RotateCcw } from "lucide-react";
+import { X, ArrowRight, ShieldCheck, Sparkles, Edit2, RotateCcw, Loader2 } from "lucide-react";
 import { LiquidGlass } from "@/components/ui/liquid-glass";
 import { useScrollLock } from "@/lib/scroll-lock";
+import { useDispatch, useSelector } from "react-redux";
+import type { AppDispatch, RootState } from "@/store/store";
+import { sendOtp, verifyOtp, STATUS } from "@/store/authSlice";
 
 interface LoginModalProps {
   isOpen: boolean;
@@ -12,12 +16,25 @@ interface LoginModalProps {
 }
 
 export const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onClose }) => {
+  const router = useRouter();
+  const dispatch = useDispatch<AppDispatch>();
+  const { status } = useSelector((state: RootState) => state.auth);
+  const isLoading = status === STATUS.LOADING;
   const [step, setStep] = useState<"phone" | "otp">("phone");
   const [phone, setPhone] = useState("");
   const [otp, setOtp] = useState(["", "", "", "", "", ""]);
   const [resendTimer, setResendTimer] = useState(30);
 
   useScrollLock(isOpen);
+
+  useEffect(() => {
+    if (isOpen) {
+      setStep("phone");
+      setPhone("");
+      setOtp(["", "", "", "", "", ""]);
+      setResendTimer(30);
+    }
+  }, [isOpen]);
 
   // Resend Countdown Timer (30s)
   useEffect(() => {
@@ -56,32 +73,43 @@ export const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onClose }) => {
     }
   };
 
-  const handlePhoneSubmit = (e: React.FormEvent) => {
+  const handlePhoneSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!phone.trim() || phone.length < 10) {
-      alert("Please enter a valid 10-digit mobile number");
+    if (!phone.trim() || phone.length < 10 || isLoading) {
+      if (!isLoading) alert("Please enter a valid 10-digit mobile number");
       return;
     }
-    setStep("otp");
-    setResendTimer(30);
-    setOtp(["", "", "", "", "", ""]);
+    const ok = await dispatch(sendOtp(phone.trim()));
+    if (ok) {
+      setStep("otp");
+      setResendTimer(30);
+      setOtp(["", "", "", "", "", ""]);
+    }
   };
 
-  const handleOtpSubmit = (e: React.FormEvent) => {
+  const handleOtpSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const enteredOtp = otp.join("");
-    if (enteredOtp.length < 6) {
-      alert("Please enter the complete 6-digit OTP");
+    if (enteredOtp.length < 6 || isLoading) {
+      if (!isLoading) alert("Please enter the complete 6-digit OTP");
       return;
     }
-    // Verify & dismiss
-    onClose();
+    const result = await dispatch(verifyOtp(phone.trim(), enteredOtp));
+    if (result?.ok) {
+      onClose();
+      if (!result?.user?.name?.trim()) {
+        router.push("/profile");
+      }
+    }
   };
 
-  const handleResendOtp = () => {
-    if (resendTimer > 0) return;
-    setResendTimer(30);
-    setOtp(["", "", "", "", "", ""]);
+  const handleResendOtp = async () => {
+    if (resendTimer > 0 || isLoading) return;
+    const ok = await dispatch(sendOtp(phone.trim()));
+    if (ok) {
+      setResendTimer(30);
+      setOtp(["", "", "", "", "", ""]);
+    }
   };
 
   const handleChangeNumber = () => {
@@ -191,10 +219,11 @@ export const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onClose }) => {
 
               <button
                 type="submit"
-                className="w-full py-3 rounded-full bg-[#0D03AE] text-white text-xs font-bold transition-all duration-200 cursor-pointer shadow-md hover:shadow-[0_8px_25px_-4px_rgba(13,3,174,0.45)] hover:-translate-y-0.5 active:translate-y-0 flex items-center justify-center gap-2 mt-4"
+                disabled={isLoading}
+                className="w-full py-3 rounded-full bg-[#0D03AE] text-white text-xs font-bold transition-all duration-200 cursor-pointer shadow-md hover:shadow-[0_8px_25px_-4px_rgba(13,3,174,0.45)] hover:-translate-y-0.5 active:translate-y-0 flex items-center justify-center gap-2 mt-4 disabled:opacity-70 disabled:cursor-not-allowed"
               >
-                <span>Get OTP</span>
-                <ArrowRight className="w-4 h-4" />
+                <span>{isLoading ? "Sending..." : "Get OTP"}</span>
+                {!isLoading && <ArrowRight className="w-4 h-4" />}
               </button>
             </form>
           )}
@@ -270,10 +299,20 @@ export const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onClose }) => {
               {/* Verify & Sign In Action */}
               <button
                 type="submit"
-                className="w-full py-3 rounded-full bg-[#0D03AE] text-white text-xs font-bold transition-all duration-200 cursor-pointer shadow-md hover:shadow-[0_8px_25px_-4px_rgba(13,3,174,0.45)] hover:-translate-y-0.5 active:translate-y-0 flex items-center justify-center gap-2 mt-3"
+                disabled={isLoading}
+                className="w-full py-3 rounded-full bg-[#0D03AE] text-white text-xs font-bold transition-all duration-200 cursor-pointer shadow-md hover:shadow-[0_8px_25px_-4px_rgba(13,3,174,0.45)] hover:-translate-y-0.5 active:translate-y-0 flex items-center justify-center gap-2 mt-3 disabled:opacity-70 disabled:cursor-not-allowed"
               >
-                <span>Verify &amp; Sign In</span>
-                <ArrowRight className="w-4 h-4" />
+                {isLoading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Verifying...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Verify &amp; Sign In</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
               </button>
             </form>
           )}

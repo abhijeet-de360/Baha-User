@@ -14,6 +14,8 @@ const testimonialUrl = rootUrl + "/testimonial";
 const productUrl = rootUrl + "/product";
 const colorUrl = rootUrl + "/color";
 const sizeUrl = rootUrl + "/size";
+const reelUrl = rootUrl + "/reel";
+const userUrl = rootUrl + "/user";
 
 async function getAllSettings() {
   return await axios.get(settingsUrl + "/user");
@@ -87,6 +89,34 @@ async function getUserSizes() {
   return await axios.get(`${sizeUrl}/list`);
 }
 
+async function getUserReels() {
+  return await axios.get(`${reelUrl}/user/list`);
+}
+
+async function sendOtp(phone: string) {
+  return await axios.post(`${userUrl}/send-otp`, { phone });
+}
+
+async function verifyOtp(phone: string, otp: string) {
+  return await axios.post(`${userUrl}/verify-otp`, { phone, otp });
+}
+
+async function getMyProfile() {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  return await axios.get(`${userUrl}/profile`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+async function updateMyProfile(data: FormData) {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  return await axios.put(`${userUrl}/profile`, data, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
 export const service = {
   getAllSettings,
   getAllBlogs,
@@ -102,4 +132,9 @@ export const service = {
   getUserProducts,
   getUserColors,
   getUserSizes,
+  getUserReels,
+  sendOtp,
+  verifyOtp,
+  getMyProfile,
+  updateMyProfile,
 };

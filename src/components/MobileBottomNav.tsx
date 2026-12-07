@@ -3,21 +3,32 @@
 import { useEffect, useRef, useState, Suspense, type PointerEvent } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Home, Shirt, Clapperboard, ShoppingBag, User } from "lucide-react";
+import { Home, Shirt, Clapperboard, ShoppingBag, User, LogIn } from "lucide-react";
+import { useSelector } from "react-redux";
+import type { RootState } from "@/store/store";
+import { LoginModal } from "@/components/auth/LoginModal";
 import { LiquidGlass } from "@/components/ui/liquid-glass";
 import { CartDrawer } from "@/components/cart/CartDrawer";
 
-const items = [
+const BASE_ITEMS = [
   { label: "Home", href: "/", icon: Home },
   { label: "Products", href: "/products", icon: Shirt },
   { label: "Reels", href: "/reels", icon: Clapperboard },
   { label: "Cart", href: "/cart", icon: ShoppingBag },
-  { label: "Profile", href: "/profile", icon: User },
-] as const;
+];
 
 function MobileBottomNavInner() {
   const pathname = usePathname();
   const router = useRouter();
+  const { isAuthenticated } = useSelector((state: RootState) => state.auth);
+  const [loginModalOpen, setLoginModalOpen] = useState(false);
+
+  const items = [
+    ...BASE_ITEMS,
+    isAuthenticated
+      ? { label: "Profile", href: "/profile", icon: User }
+      : { label: "Login", href: "#login", icon: LogIn },
+  ];
   const [hash, setHash] = useState("");
   const [dragPosition, setDragPosition] = useState<number | null>(null);
   const gesture = useRef<{ id: number; x: number; y: number; left: number; width: number; dragging: boolean; position: number } | null>(null);
@@ -49,6 +60,10 @@ function MobileBottomNavInner() {
   const activate = (index: number, navigate = true) => {
     setHash(index === 2 && items[index].href.includes("#reels") ? "#reels" : "");
     const href = items[index].href;
+    if (href === "#login") {
+      setLoginModalOpen(true);
+      return;
+    }
     if (navigate && href) router.push(href);
   };
 
@@ -142,6 +157,10 @@ function MobileBottomNavInner() {
           </LiquidGlass>
         </div>
       </nav>
+      <LoginModal
+        isOpen={loginModalOpen}
+        onClose={() => setLoginModalOpen(false)}
+      />
     </>
   );
 }

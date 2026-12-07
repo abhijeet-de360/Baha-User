@@ -3,6 +3,7 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Heart,
   Share2,
@@ -13,8 +14,12 @@ import {
   ChevronUp,
   ChevronDown,
   Check,
+  ArrowLeft,
 } from "lucide-react";
 import { REELS_DATA, ReelData } from "@/data/reels";
+import { useDispatch, useSelector } from "react-redux";
+import type { AppDispatch, RootState } from "@/store/store";
+import { getUserReels, STATUS } from "@/store/reelSlice";
 
 interface ReelSlideProps {
   reel: ReelData;
@@ -294,6 +299,42 @@ function ReelSlide({
 }
 
 export default function ReelsPage() {
+  const router = useRouter();
+  const dispatch = useDispatch<AppDispatch>();
+  const { reels: apiReels, status } = useSelector((state: RootState) => state.reel);
+
+  useEffect(() => {
+    dispatch(getUserReels());
+  }, [dispatch]);
+
+  const reelsList: any[] = (apiReels || []).map((r: any, idx: number) => {
+    const p = r?.products?.[0];
+    const opt = p?.variants?.[0]?.options?.[0];
+    const orig = Number(opt?.price ?? 0);
+    const disc = Number(opt?.discountPrice ?? orig);
+    const pct = orig > 0 && disc < orig ? Math.round(((orig - disc) / orig) * 100) : 0;
+    return {
+      id: r._id || String(idx),
+      video: r.video || "",
+      videoUrl: r.video || "",
+      posterUrl: r.thumbnail || "",
+      title: p?.name || `Reel ${idx + 1}`,
+      description: "",
+      likes: 0,
+      productId: p?.slug || p?._id || "",
+      productName: p?.name || "Shop Collection",
+      productPrice: disc,
+      productOriginalPrice: orig,
+      productDiscount: pct > 0 ? `${pct}% OFF` : "",
+      productImage: p?.variants?.[0]?.images?.[0]?.imageUrl || r.thumbnail || "",
+      thumbnail: p?.variants?.[0]?.images?.[0]?.imageUrl || r.thumbnail || "",
+      image: p?.variants?.[0]?.images?.[0]?.imageUrl || r.thumbnail || "",
+      price: disc,
+      originalPrice: orig,
+      discount: pct > 0 ? `${pct}% OFF` : "",
+      link: p?.slug ? `/products/${p.slug}` : "/products",
+    };
+  });
   const containerRef = useRef<HTMLDivElement>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [isMuted, setIsMuted] = useState(true);
@@ -337,7 +378,7 @@ export default function ReelsPage() {
   const scrollToSlide = (index: number) => {
     const container = containerRef.current;
     if (!container) return;
-    const clampedIndex = Math.max(0, Math.min(index, REELS_DATA.length - 1));
+    const clampedIndex = Math.max(0, Math.min(index, reelsList.length - 1));
     const targetChild = container.children[clampedIndex] as HTMLElement;
     if (targetChild) {
       targetChild.scrollIntoView({ behavior: "smooth" });
@@ -389,32 +430,48 @@ export default function ReelsPage() {
     });
 
     return () => observer.disconnect();
-  }, []);
+  }, [reelsList.length]);
 
   return (
     <div className="relative w-full h-[100dvh] bg-black overflow-hidden select-none">
+      {/* Desktop Back Button */}
+      <button
+        type="button"
+        onClick={() => router.back()}
+        className="hidden md:inline-flex items-center gap-2 fixed top-4 left-4 lg:left-[calc(50%-195px)] z-50 px-4 py-2 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-white text-sm font-medium hover:bg-white/25 transition-all cursor-pointer"
+        aria-label="Go back"
+      >
+        <ArrowLeft className="w-4 h-4" />
+        <span>Back</span>
+      </button>
       {/* Full-screen Snap Scroll Container */}
       <div
         ref={containerRef}
         data-lenis-prevent="true"
         className="w-full h-[100dvh] overflow-y-scroll snap-y snap-mandatory no-scrollbar bg-black"
       >
-        {REELS_DATA.map((reel, idx) => (
-          <ReelSlide
-            key={reel.id}
-            reel={reel}
-            index={idx}
-            totalCount={REELS_DATA.length}
-            isActive={activeIndex === idx}
-            isMuted={isMuted}
-            onToggleMute={() => setIsMuted((prev) => !prev)}
-            isLiked={likedReelIds.has(reel.id)}
-            onToggleLike={() => toggleLike(reel.id)}
-            onShare={handleShare}
-            onPrev={() => scrollToSlide(idx - 1)}
-            onNext={() => scrollToSlide(idx + 1)}
-          />
-        ))}
+        {status === STATUS.LOADING && reelsList.length === 0 ? (
+          <div className="flex h-[100dvh] w-full items-center justify-center text-white/70 text-sm">
+            Loading reels...
+          </div>
+        ) : (
+          reelsList.map((reel, idx) => (
+            <ReelSlide
+              key={reel.id}
+              reel={reel}
+              index={idx}
+              totalCount={reelsList.length}
+              isActive={activeIndex === idx}
+              isMuted={isMuted}
+              onToggleMute={() => setIsMuted((prev) => !prev)}
+              isLiked={likedReelIds.has(reel.id)}
+              onToggleLike={() => toggleLike(reel.id)}
+              onShare={handleShare}
+              onPrev={() => scrollToSlide(idx - 1)}
+              onNext={() => scrollToSlide(idx + 1)}
+            />
+          ))
+        )}
       </div>
 
       {/* Floating Action Toast */}

@@ -12,6 +12,8 @@ import testimonialReducer from "./testimonialSlice";
 import productReducer from "./productSlice";
 import colorReducer from "./colorSlice";
 import sizeReducer from "./sizeSlice";
+import reelReducer from "./reelSlice";
+import authReducer from "./authSlice";
 
 export const store = configureStore({
   reducer: {
@@ -28,6 +30,8 @@ export const store = configureStore({
     product: productReducer,
     color: colorReducer,
     size: sizeReducer,
+    reel: reelReducer,
+    auth: authReducer,
   },
 });
 

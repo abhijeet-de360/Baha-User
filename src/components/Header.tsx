@@ -2,6 +2,9 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useSelector } from "react-redux";
+import type { RootState } from "@/store/store";
 import Image from "next/image";
 import { Search, Heart, ShoppingBag, User, Menu, X, ChevronRight, Sparkles, Package, Coins, LogOut, Bell, LogIn } from "lucide-react";
 import { LiquidGlass } from "@/components/ui/liquid-glass";
@@ -12,6 +15,9 @@ import { LoginModal } from "@/components/auth/LoginModal";
 import { useScrollLock } from "@/lib/scroll-lock";
 
 export const Header: React.FC = () => {
+  const pathname = usePathname();
+  const isReelsPage = pathname?.startsWith("/reels");
+  const { isAuthenticated } = useSelector((state: RootState) => state.auth);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -119,7 +125,11 @@ export const Header: React.FC = () => {
 
   return (
     <>
-      <header className="fixed top-0 inset-x-0 z-50 w-full pt-2 sm:pt-3 md:pt-4 lg:pt-8 px-2.5 sm:px-4 md:px-6 lg:px-8 pointer-events-none transition-all duration-300 font-jost">
+      <header
+        className={`fixed top-0 inset-x-0 z-50 w-full pt-2 sm:pt-3 md:pt-4 lg:pt-8 px-2.5 sm:px-4 md:px-6 lg:px-8 pointer-events-none transition-all duration-300 font-jost ${
+          isReelsPage ? "md:hidden" : ""
+        }`}
+      >
         {/* Floating pill with a clear refractive lens and specular rim */}
         <div className="relative max-w-[1600px] mx-auto pointer-events-auto">
           <LiquidGlass
@@ -298,36 +308,36 @@ export const Header: React.FC = () => {
                   </span>
                 </Link>
 
-                {/* User Account / Profile Dropdown (Desktop only) */}
-                <div
-                  ref={profileContainerRef}
-                  onMouseEnter={handleProfileMouseEnter}
-                  onMouseLeave={handleProfileMouseLeave}
-                  className="hidden lg:block relative"
-                >
-                  <Link
-                    href="/profile"
-                    className={`flex p-1.5 sm:p-2 rounded-full transition-colors shrink-0 cursor-pointer items-center justify-center ${
-                      profileDropdownOpen
-                        ? "bg-black/5 text-brand-primary"
-                        : "text-black hover:bg-black/5 hover:text-brand-primary"
-                    }`}
-                    aria-label="Open User Profile"
+                {isAuthenticated ? (
+                  <div
+                    ref={profileContainerRef}
+                    onMouseEnter={handleProfileMouseEnter}
+                    onMouseLeave={handleProfileMouseLeave}
+                    className="hidden lg:block relative"
                   >
-                    <User className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2]" />
-                  </Link>
-                </div>
-
-                {/* Login Icon (Beside Profile) */}
-                <button
-                  type="button"
-                  onClick={() => setLoginModalOpen(true)}
-                  className="hidden lg:flex p-1.5 sm:p-2 rounded-full text-black hover:bg-black/5 hover:text-brand-primary transition-colors shrink-0 cursor-pointer items-center justify-center"
-                  aria-label="Login"
-                  title="Sign In / Login"
-                >
-                  <LogIn className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2]" />
-                </button>
+                    <Link
+                      href="/profile"
+                      className={`flex p-1.5 sm:p-2 rounded-full transition-colors shrink-0 cursor-pointer items-center justify-center ${
+                        profileDropdownOpen
+                          ? "bg-black/5 text-brand-primary"
+                          : "text-black hover:bg-black/5 hover:text-brand-primary"
+                      }`}
+                      aria-label="Open User Profile"
+                    >
+                      <User className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2]" />
+                    </Link>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setLoginModalOpen(true)}
+                    className="hidden lg:flex p-1.5 sm:p-2 rounded-full text-black hover:bg-black/5 hover:text-brand-primary transition-colors shrink-0 cursor-pointer items-center justify-center"
+                    aria-label="Login"
+                    title="Sign In / Login"
+                  >
+                    <LogIn className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2]" />
+                  </button>
+                )}
               </div>
             </div>
           </LiquidGlass>

@@ -1,6 +1,9 @@
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
+import { useDispatch, useSelector } from "react-redux";
+import type { AppDispatch, RootState } from "@/store/store";
+import { updateMyProfile, STATUS } from "@/store/authSlice";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -54,14 +57,27 @@ const DEMO_KIDS: KidProfile[] = [
 ];
 
 export default function ProfilePage() {
-  const [kids, setKids] = useState<KidProfile[]>(DEMO_KIDS);
-  const [selectedKidId, setSelectedKidId] = useState<string>("k1");
+  const dispatch = useDispatch<AppDispatch>();
+  const { user, isAuthenticated, status } = useSelector((state: RootState) => state.auth);
+  const isSaving = status === STATUS.LOADING;
+  const isProfileLoading = isAuthenticated && !user && status !== STATUS.ERROR;
+  const [kids, setKids] = useState<KidProfile[]>([]);
+  const [selectedKidId, setSelectedKidId] = useState<string>("");
 
   // Profile Form State
-  const [profileName, setProfileName] = useState("Priya Sharma");
-  const [profileEmail, setProfileEmail] = useState("priya.sharma@example.com");
-  const [profilePhone, setProfilePhone] = useState("+91 98765 43210");
-  const [profileAvatar, setProfileAvatar] = useState("/assets/temp/review-baby1.webp");
+  const [profileName, setProfileName] = useState("");
+  const [profileEmail, setProfileEmail] = useState("");
+  const [profilePhone, setProfilePhone] = useState("");
+  const [profileAvatar, setProfileAvatar] = useState("");
+  const [profileAvatarFile, setProfileAvatarFile] = useState<File | null>(null);
+
+  useEffect(() => {
+    if (!user) return;
+    setProfileName(user.name || "");
+    setProfileEmail(user.email || "");
+    setProfilePhone(user.phone || "");
+    setProfileAvatar(user.image || "");
+  }, [user]);
   const [savedSuccess, setSavedSuccess] = useState(false);
   const profileAvatarInputRef = useRef<HTMLInputElement>(null);
 
@@ -86,6 +102,7 @@ export default function ProfilePage() {
   const handleProfileAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      setProfileAvatarFile(file);
       const reader = new FileReader();
       reader.onload = (event) => {
         setProfileAvatar(event.target?.result as string);
@@ -94,15 +111,27 @@ export default function ProfilePage() {
     }
   };
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 2500);
+    if (isSaving) return;
+    const fd = new FormData();
+    fd.append("name", profileName);
+    fd.append("email", profileEmail);
+    fd.append("phone", profilePhone);
+    if (profileAvatarFile) {
+      fd.append("image", profileAvatarFile);
+    }
+    const ok = await dispatch(updateMyProfile(fd));
+    if (ok) {
+      setSavedSuccess(true);
+      setTimeout(() => setSavedSuccess(false), 2500);
+    }
   };
 
   const handleChildImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      setProfileAvatarFile(file);
       const reader = new FileReader();
       reader.onload = (event) => {
         setNewChildImage(event.target?.result as string);
@@ -163,6 +192,26 @@ export default function ProfilePage() {
     alert("Account deletion request submitted. Logging you out...");
     window.location.href = "/";
   };
+
+  if (isProfileLoading) {
+    return (
+      <div className="min-h-screen bg-[#FFFCF6] pt-28 sm:pt-32 pb-24 px-4 sm:px-6 lg:px-10">
+        <div className="max-w-5xl mx-auto space-y-8 animate-pulse" aria-label="Loading profile">
+          <div className="h-8 w-48 rounded-xl bg-[#EFE8D8]" />
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="h-64 rounded-3xl bg-[#FCF6E6] border border-[#E9DFCF]" />
+            <div className="lg:col-span-2 h-80 rounded-3xl bg-[#FCF6E6] border border-[#E9DFCF] p-6 space-y-4">
+              <div className="h-5 w-40 rounded bg-[#EFE8D8]" />
+              <div className="h-11 w-full rounded-xl bg-[#EFE8D8]" />
+              <div className="h-11 w-full rounded-xl bg-[#EFE8D8]" />
+              <div className="h-11 w-full rounded-xl bg-[#EFE8D8]" />
+              <div className="h-11 w-40 rounded-full bg-[#EFE8D8]" />
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#fffcf6] pt-28 sm:pt-32 pb-48 sm:pb-32 lg:pb-24 font-secondary">
@@ -307,8 +356,8 @@ export default function ProfilePage() {
                     <input
                       type="tel"
                       value={profilePhone}
-                      onChange={(e) => setProfilePhone(e.target.value)}
-                      className="w-full bg-[#FAF8E8] border border-[#E7DEC8] rounded-2xl pl-10 pr-4 py-2.5 text-sm text-neutral-900 placeholder:text-neutral-400 outline-none focus:border-[#0D03AE] focus:bg-[#FFFBF0] transition-all"
+                      readOnly
+                      className="w-full bg-[#F3EFE2] border border-[#E7DEC8] rounded-2xl pl-10 pr-4 py-2.5 text-sm text-neutral-500 cursor-not-allowed outline-none"
                     />
                   </div>
                 </div>
@@ -318,9 +367,9 @@ export default function ProfilePage() {
                     Membership Tier
                   </label>
                   <div className="w-full bg-[#FAF8E8] border border-[#E7DEC8] rounded-2xl px-4 py-2.5 text-sm font-bold text-[#DC5513] flex items-center justify-between">
-                    <span>Gold Club Parent</span>
+                    <span>Standard Member</span>
                     <span className="text-[11px] text-neutral-500 font-normal">
-                      450 Coins Available
+                      0 Coins Available
                     </span>
                   </div>
                 </div>
@@ -368,7 +417,27 @@ export default function ProfilePage() {
               {kids.map((kid) => {
                 const isSelected = selectedKidId === kid.id;
 
-                return (
+                if (isProfileLoading) {
+    return (
+      <div className="min-h-screen bg-[#FFFCF6] pt-28 sm:pt-32 pb-24 px-4 sm:px-6 lg:px-10">
+        <div className="max-w-5xl mx-auto space-y-8 animate-pulse" aria-label="Loading profile">
+          <div className="h-8 w-48 rounded-xl bg-[#EFE8D8]" />
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="h-64 rounded-3xl bg-[#FCF6E6] border border-[#E9DFCF]" />
+            <div className="lg:col-span-2 h-80 rounded-3xl bg-[#FCF6E6] border border-[#E9DFCF] p-6 space-y-4">
+              <div className="h-5 w-40 rounded bg-[#EFE8D8]" />
+              <div className="h-11 w-full rounded-xl bg-[#EFE8D8]" />
+              <div className="h-11 w-full rounded-xl bg-[#EFE8D8]" />
+              <div className="h-11 w-full rounded-xl bg-[#EFE8D8]" />
+              <div className="h-11 w-40 rounded-full bg-[#EFE8D8]" />
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
                   <div
                     key={kid.id}
                     className={`p-4 rounded-2xl border transition-all relative flex flex-col justify-between ${
