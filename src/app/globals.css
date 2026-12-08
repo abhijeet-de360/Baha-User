@@ -107,3 +107,18 @@ input:-webkit-autofill:active {
   -webkit-box-shadow: 0 0 0 1000px transparent inset !important;
   transition: background-color 9999s ease-in-out 0s;
 }
+
+@keyframes baha-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(90deg, #f5ebd6 25%, #fff9ec 50%, #f5ebd6 75%);
+  background-size: 200% 100%;
+  animation: baha-shimmer 1.6s infinite linear;
+}

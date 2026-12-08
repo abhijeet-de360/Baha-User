@@ -1,6 +1,14 @@
 "use client";
 
 import React, { useState } from "react";
+import { useDispatch, useSelector } from "react-redux";
+import type { AppDispatch, RootState } from "@/store/store";
+import {
+  incrementCartItem,
+  decrementCartItem,
+  removeFromCart,
+  STATUS,
+} from "@/store/cartSlice";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -29,65 +37,81 @@ export interface CartItem {
   quantity: number;
 }
 
-const INITIAL_CART_ITEMS: CartItem[] = [
-  {
-    id: "1",
-    name: "Nap-Bottom One-Piece (Cherry Garden)",
-    category: "Little Girl",
-    size: "3-6M",
-    color: "Cream Cherry",
-    price: 249,
-    originalPrice: 499,
-    image: "/assets/temp/pr1.webp",
-    quantity: 1,
-  },
-  {
-    id: "2",
-    name: "Pink Bunny Bow Fluffy Dress Set",
-    category: "Little Girl",
-    size: "6-12M",
-    color: "Blush Pink",
-    price: 249,
-    originalPrice: 499,
-    image: "/assets/temp/pr2.webp",
-    quantity: 1,
-  },
-  {
-    id: "3",
-    name: "Teddy Bear Cotton Pajama Pants",
-    category: "Unisex Wear",
-    size: "12-18M",
-    color: "Vanilla",
-    price: 249,
-    originalPrice: 499,
-    image: "/assets/temp/pr4.webp",
-    quantity: 1,
-  },
-];
-
 export default function CartPage() {
-  const [items, setItems] = useState<CartItem[]>(INITIAL_CART_ITEMS);
+  const dispatch = useDispatch<AppDispatch>();
+  const { cart, status, updatingItem } = useSelector((state: RootState) => state.cart);
+
+  const items: CartItem[] = (cart?.items || []).map((item: any) => {
+    const p = item?.product || {};
+    return {
+      id: `${p._id || item.product}__${item.variant || ""}`,
+      name: p.name || "Product",
+      category: "",
+      size: item.variant || "Free Size",
+      color: p?.variants?.[0]?.color?.name || "",
+      price: Number(item.price ?? 0),
+      originalPrice: Number(item.mrp ?? item.price ?? 0),
+      image: p?.variants?.[0]?.images?.[0]?.imageUrl || "/assets/temp/pr1.webp",
+      quantity: Number(item.quantity ?? 1),
+    };
+  });
+
   const [promoCode, setPromoCode] = useState("");
   const [promoApplied, setPromoApplied] = useState(false);
   const [promoDiscount, setPromoDiscount] = useState(0);
 
   const updateQuantity = (id: string, delta: number) => {
-    setItems((prev) =>
-      prev
-        .map((item) => {
-          if (item.id === id) {
-            const nextQty = item.quantity + delta;
-            return nextQty > 0 ? { ...item, quantity: nextQty } : null;
-          }
-          return item;
+    const found = items.find((item) => item.id === id);
+    if (!found) return;
+    const [productId, variant] = id.split("__");
+    if (delta > 0) {
+      dispatch(
+        incrementCartItem({
+          productId,
+          variant,
+          currentQuantity: found.quantity,
         })
-        .filter(Boolean) as CartItem[]
-    );
+      );
+    } else {
+      dispatch(
+        decrementCartItem({
+          productId,
+          variant,
+          currentQuantity: found.quantity,
+        })
+      );
+    }
   };
 
   const removeItem = (id: string) => {
-    setItems((prev) => prev.filter((item) => item.id !== id));
+    const [productId, variant] = id.split("__");
+    dispatch(removeFromCart({ productId, variant }));
   };
+
+  if ((status === STATUS.LOADING || status === STATUS.IDLE) && !cart) {
+    return (
+      <div className="min-h-screen bg-[#FFFCF6] pt-28 sm:pt-32 pb-24 px-4 sm:px-6 lg:px-10">
+        <div className="max-w-[1400px] mx-auto space-y-6" aria-label="Loading cart">
+          <div className="space-y-3 border-b border-[#E9DFCF] pb-5">
+            <div className="h-6 w-36 rounded-full skeleton-shimmer" />
+            <div className="h-10 w-64 rounded-xl skeleton-shimmer" />
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div className="lg:col-span-7 space-y-4">
+              <div className="h-16 rounded-2xl skeleton-shimmer border border-[#E9DFCF]/60" />
+              {[1, 2].map((n) => (
+                <div key={n} className="h-28 rounded-2xl skeleton-shimmer border border-[#E9DFCF]/60" />
+              ))}
+            </div>
+            <div className="lg:col-span-5 space-y-4">
+              <div className="h-28 rounded-2xl skeleton-shimmer border border-[#E9DFCF]/60" />
+              <div className="h-72 rounded-3xl skeleton-shimmer border border-[#E9DFCF]/60" />
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const subtotal = items.reduce(
     (acc, item) => acc + item.price * item.quantity,
@@ -242,20 +266,30 @@ export default function CartPage() {
                       <div className="flex items-center gap-3 bg-[#FAF8E8] rounded-full px-3 py-1.5 border border-[#E7DEC8]">
                         <button
                           type="button"
+                          disabled={updatingItem?.key === item.id}
                           onClick={() => updateQuantity(item.id, -1)}
-                          className="p-1 hover:text-[#DC5513] text-neutral-700 cursor-pointer"
+                          className="p-1 hover:text-[#DC5513] text-neutral-700 cursor-pointer disabled:cursor-not-allowed"
                         >
-                          <Minus className="w-3.5 h-3.5" />
+                          {updatingItem?.key === item.id ? (
+                            <span className="block w-3.5 h-3.5 rounded-full bg-[#E9DFCF] animate-pulse" />
+                          ) : (
+                            <Minus className="w-3.5 h-3.5" />
+                          )}
                         </button>
                         <span className="font-bold text-sm text-neutral-900 min-w-4 text-center">
                           {item.quantity}
                         </span>
                         <button
                           type="button"
+                          disabled={updatingItem?.key === item.id}
                           onClick={() => updateQuantity(item.id, 1)}
-                          className="p-1 hover:text-[#0D03AE] text-neutral-700 cursor-pointer"
+                          className="p-1 hover:text-[#0D03AE] text-neutral-700 cursor-pointer disabled:cursor-not-allowed"
                         >
-                          <Plus className="w-3.5 h-3.5" />
+                          {updatingItem?.key === item.id ? (
+                            <span className="block w-3.5 h-3.5 rounded-full bg-[#E9DFCF] animate-pulse" />
+                          ) : (
+                            <Plus className="w-3.5 h-3.5" />
+                          )}
                         </button>
                       </div>
 

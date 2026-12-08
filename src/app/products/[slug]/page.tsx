@@ -35,15 +35,51 @@ export default function ProductDetailPage() {
   ) {
     return (
       <div className="w-full min-h-screen bg-white">
-        <main className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-28 sm:pt-32 lg:pt-36 pb-24 animate-pulse">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 xl:gap-14">
-            <div className="lg:col-span-6 aspect-square rounded-3xl bg-[#FCF6E6]" />
+        <main className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-28 sm:pt-32 lg:pt-36 pb-24">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 xl:gap-14 items-start">
+            {/* Left: Gallery + Virtual Try-On */}
+            <div className="lg:col-span-6 space-y-4">
+              <div className="flex gap-3">
+                <div className="hidden sm:flex flex-col gap-3 w-16 shrink-0">
+                  {[1, 2, 3].map((n) => (
+                    <div key={n} className="aspect-square rounded-xl skeleton-shimmer" />
+                  ))}
+                </div>
+                <div className="flex-1 aspect-square rounded-3xl skeleton-shimmer border border-[#E9DFCF]/60" />
+              </div>
+              <div className="h-24 rounded-2xl skeleton-shimmer border border-[#E9DFCF]/60" />
+            </div>
+
+            {/* Right: Product Info */}
             <div className="lg:col-span-6 space-y-5">
-              <div className="h-5 w-32 rounded bg-[#FCF6E6]" />
-              <div className="h-10 w-3/4 rounded-xl bg-[#FCF6E6]" />
-              <div className="h-8 w-40 rounded-xl bg-[#FCF6E6]" />
-              <div className="h-24 w-full rounded-xl bg-[#FCF6E6]" />
-              <div className="h-12 w-full rounded-full bg-[#FCF6E6]" />
+              <div className="h-3.5 w-48 rounded-full skeleton-shimmer" />
+              <div className="h-3 w-28 rounded-full skeleton-shimmer" />
+              <div className="h-10 w-3/4 rounded-xl skeleton-shimmer" />
+              <div className="h-4 w-full rounded-full skeleton-shimmer" />
+              <div className="h-4 w-2/3 rounded-full skeleton-shimmer" />
+              <div className="h-20 w-full rounded-2xl skeleton-shimmer border border-[#E9DFCF]/60" />
+              <div className="space-y-2">
+                <div className="h-3.5 w-24 rounded-full skeleton-shimmer" />
+                <div className="flex gap-2">
+                  {[1, 2, 3].map((n) => (
+                    <div key={n} className="w-8 h-8 rounded-full skeleton-shimmer" />
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-2">
+                <div className="h-3.5 w-32 rounded-full skeleton-shimmer" />
+                <div className="flex gap-2">
+                  {[1, 2, 3, 4].map((n) => (
+                    <div key={n} className="h-12 w-16 rounded-xl skeleton-shimmer" />
+                  ))}
+                </div>
+              </div>
+              <div className="flex gap-3 pt-2">
+                <div className="h-[52px] w-36 rounded-2xl skeleton-shimmer" />
+                <div className="h-[52px] flex-1 rounded-2xl skeleton-shimmer" />
+                <div className="h-[52px] w-32 rounded-2xl skeleton-shimmer" />
+              </div>
+              <div className="h-16 w-full rounded-2xl skeleton-shimmer" />
             </div>
           </div>
         </main>

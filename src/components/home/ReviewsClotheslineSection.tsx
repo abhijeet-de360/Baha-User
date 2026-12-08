@@ -60,10 +60,10 @@ export default function ReviewsClotheslineSection() {
         className="relative overflow-hidden bg-[#FFFCF6] py-16 lg:py-20"
         aria-label="Loading reviews"
       >
-        <div className="mx-auto max-w-[1600px] px-4 sm:px-6 lg:px-10 animate-pulse space-y-12">
+        <div className="mx-auto max-w-[1600px] px-4 sm:px-6 lg:px-10 space-y-12">
           <div className="mx-auto flex flex-col items-center gap-3">
-            <div className="h-4 w-36 rounded bg-[#EFE8D8]" />
-            <div className="h-10 w-72 rounded-xl bg-[#EFE8D8]" />
+            <div className="h-4 w-36 rounded-full skeleton-shimmer" />
+            <div className="h-10 w-72 rounded-xl skeleton-shimmer" />
           </div>
           <div className="grid grid-cols-1 gap-7 md:grid-cols-3 lg:gap-10">
             {[1, 2, 3].map((n) => (
@@ -71,12 +71,12 @@ export default function ReviewsClotheslineSection() {
                 key={n}
                 className="h-[380px] rounded-[28px] bg-[#FCF6E6] border border-[#E9DFCF] p-7 flex flex-col items-center justify-between"
               >
-                <div className="w-36 h-36 rounded-full bg-[#EFE8D8]" />
+                <div className="w-36 h-36 rounded-full skeleton-shimmer" />
                 <div className="w-full space-y-3">
-                  <div className="h-5 w-4/5 mx-auto rounded bg-[#EFE8D8]" />
-                  <div className="h-5 w-3/5 mx-auto rounded bg-[#EFE8D8]" />
+                  <div className="h-5 w-4/5 mx-auto rounded-full skeleton-shimmer" />
+                  <div className="h-5 w-3/5 mx-auto rounded-full skeleton-shimmer" />
                 </div>
-                <div className="h-4 w-28 rounded bg-[#EFE8D8]" />
+                <div className="h-4 w-28 rounded-full skeleton-shimmer" />
               </div>
             ))}
           </div>

@@ -18,6 +18,8 @@ export const Header: React.FC = () => {
   const pathname = usePathname();
   const isReelsPage = pathname?.startsWith("/reels");
   const { isAuthenticated } = useSelector((state: RootState) => state.auth);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -308,7 +310,7 @@ export const Header: React.FC = () => {
                   </span>
                 </Link>
 
-                {isAuthenticated ? (
+                {mounted && isAuthenticated ? (
                   <div
                     ref={profileContainerRef}
                     onMouseEnter={handleProfileMouseEnter}

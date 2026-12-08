@@ -11,6 +11,8 @@ import { getUserTestimonials } from "@/store/testimonialSlice";
 import { getUserColors } from "@/store/colorSlice";
 import { getUserSizes } from "@/store/sizeSlice";
 import { getMyProfile } from "@/store/authSlice";
+import { getCart } from "@/store/cartSlice";
+import { localService } from "@/shared/_session/local";
 
 function AppInitializer({ children }: { children: React.ReactNode }) {
   useEffect(() => {
@@ -19,11 +21,12 @@ function AppInitializer({ children }: { children: React.ReactNode }) {
     store.dispatch(getUserCategories());
     store.dispatch(getUserHomePageBuilder());
     store.dispatch(getUserTestimonials());
+    if (typeof window !== "undefined" && localService.get("token")) {
+      store.dispatch(getMyProfile());
+      store.dispatch(getCart());
+    }
     store.dispatch(getUserColors());
     store.dispatch(getUserSizes());
-    if (typeof window !== "undefined" && localStorage.getItem("token")) {
-      store.dispatch(getMyProfile());
-    }
   }, []);
 
   return <>{children}</>;

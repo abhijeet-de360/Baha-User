@@ -182,16 +182,16 @@ export default function CollectionSection({
         className="relative w-full bg-gradient-to-b from-[#FAF8E8] via-[#FAF8E8] to-white py-14 sm:py-16"
         aria-label="Loading collection"
       >
-        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 animate-pulse space-y-8">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 space-y-8">
           <div className="flex flex-col items-center gap-2">
-            <div className="h-9 w-44 rounded-xl bg-[#EFE8D8]" />
-            <div className="h-9 w-56 rounded-xl bg-[#EFE8D8]" />
+            <div className="h-9 w-44 rounded-xl skeleton-shimmer" />
+            <div className="h-9 w-56 rounded-xl skeleton-shimmer" />
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 sm:gap-6">
             {[1, 2, 3, 4, 5].map((n) => (
               <div
                 key={n}
-                className="aspect-[3/4] rounded-2xl bg-[#EFE8D8]"
+                className="aspect-[3/4] rounded-2xl skeleton-shimmer border border-[#E9DFCF]/60"
               />
             ))}
           </div>

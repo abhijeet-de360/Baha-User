@@ -125,14 +125,14 @@ export default function PanoramaSlider({ images: propImages }: { images?: Panora
       >
         <div className="max-w-[1600px] mx-auto px-4 sm:px-8 space-y-8">
           <div className="flex flex-col items-center gap-3">
-            <div className="h-9 w-64 rounded-xl bg-[#FCF6E6] animate-pulse" />
-            <div className="h-4 w-80 rounded-lg bg-[#FCF6E6] animate-pulse" />
+            <div className="h-9 w-64 rounded-xl skeleton-shimmer" />
+            <div className="h-4 w-80 rounded-lg skeleton-shimmer" />
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 sm:gap-6">
             {[1, 2, 3, 4, 5].map((n) => (
               <div
                 key={n}
-                className="aspect-[2/3] rounded-2xl bg-[#FCF6E6] border border-[#E9DFCF] animate-pulse"
+                className="aspect-[2/3] rounded-2xl skeleton-shimmer border border-[#E9DFCF]/60"
               />
             ))}
           </div>

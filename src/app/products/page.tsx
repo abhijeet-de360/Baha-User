@@ -644,14 +644,14 @@ function ProductsContent() {
           {/* Right Column: Products Grid (Span 9) */}
           <div className="lg:col-span-9">
             {listStatus === STATUS.LOADING ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 sm:gap-5 animate-pulse">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 sm:gap-5">
                 {[1, 2, 3, 4, 5, 6].map((n) => (
-                  <div key={n} className="rounded-2xl border border-black/5 bg-white overflow-hidden">
-                    <div className="aspect-square w-full bg-[#FCF6E6]" />
+                  <div key={n} className="rounded-2xl border border-[#E9DFCF]/60 bg-white overflow-hidden">
+                    <div className="aspect-square w-full skeleton-shimmer" />
                     <div className="p-3 space-y-2">
-                      <div className="h-3 w-16 rounded bg-[#FCF6E6]" />
-                      <div className="h-4 w-full rounded bg-[#FCF6E6]" />
-                      <div className="h-4 w-20 rounded bg-[#FCF6E6]" />
+                      <div className="h-3 w-16 rounded-full skeleton-shimmer" />
+                      <div className="h-4 w-full rounded-full skeleton-shimmer" />
+                      <div className="h-4 w-20 rounded-full skeleton-shimmer" />
                     </div>
                   </div>
                 ))}

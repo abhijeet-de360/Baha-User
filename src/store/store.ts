@@ -14,6 +14,7 @@ import colorReducer from "./colorSlice";
 import sizeReducer from "./sizeSlice";
 import reelReducer from "./reelSlice";
 import authReducer from "./authSlice";
+import cartReducer from "./cartSlice";
 
 export const store = configureStore({
   reducer: {
@@ -32,6 +33,7 @@ export const store = configureStore({
     size: sizeReducer,
     reel: reelReducer,
     auth: authReducer,
+    cart: cartReducer,
   },
 });
 

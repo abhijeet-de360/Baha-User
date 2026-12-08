@@ -21,11 +21,16 @@ function MobileBottomNavInner() {
   const pathname = usePathname();
   const router = useRouter();
   const { isAuthenticated } = useSelector((state: RootState) => state.auth);
+  const [mounted, setMounted] = useState(false);
   const [loginModalOpen, setLoginModalOpen] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const items = [
     ...BASE_ITEMS,
-    isAuthenticated
+    mounted && isAuthenticated
       ? { label: "Profile", href: "/profile", icon: User }
       : { label: "Login", href: "#login", icon: LogIn },
   ];

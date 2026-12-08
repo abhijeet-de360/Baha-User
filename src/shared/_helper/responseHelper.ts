@@ -7,15 +7,17 @@ import { localService } from "../_session/local";
 // const isNative = Capacitor.isNativePlatform();
 
 export const errorHandler = async (res: any) => {
-  if (res.status === 401) {
+  if (res?.status === 401) {
     // sessionService.clearAll();
     localService.clearAll();
-    window.location.href = "/login";
+    if (typeof window !== "undefined") {
+      window.location.href = "/login";
+    }
   }
 
-  const message = Array.isArray(res.data.message)
+  const message = Array.isArray(res?.data?.message)
     ? res.data.message[0]
-    : res.data.message ? res.data.message : res;
+    : res?.data?.message || res?.message || "Something went wrong";
 
   //   if (isNative) {
   //     await Toast.show({

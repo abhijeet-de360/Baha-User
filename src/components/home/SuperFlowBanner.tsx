@@ -107,7 +107,7 @@ export default function SuperFlowBanner({
   if (isLoading) {
     return (
       <section
-        className={`relative isolate w-full md:aspect-[20/9] max-md:aspect-[1086/1448] overflow-hidden bg-[#FCF6E6] animate-pulse ${className}`}
+        className={`relative isolate w-full md:aspect-[20/9] max-md:aspect-[1086/1448] overflow-hidden skeleton-shimmer ${className}`}
         style={{ height }}
         aria-label="Loading banner"
       >

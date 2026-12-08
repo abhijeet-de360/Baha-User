@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import type { AppDispatch } from "./store";
 import { service } from "@/shared/_services/api_services";
 import { errorHandler } from "@/shared/_helper/responseHelper";
+import { localService } from "@/shared/_session/local";
 
 export const STATUS = Object.freeze({
   IDLE: "idle",
@@ -28,7 +29,7 @@ export interface AuthState {
 
 const initialState: AuthState = {
   user: null,
-  isAuthenticated: !!localStorage.getItem("token"),
+  isAuthenticated: !!localService.get("token"),
   status: STATUS.IDLE,
 };
 

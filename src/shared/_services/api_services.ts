@@ -16,6 +16,7 @@ const colorUrl = rootUrl + "/color";
 const sizeUrl = rootUrl + "/size";
 const reelUrl = rootUrl + "/reel";
 const userUrl = rootUrl + "/user";
+const cartUrl = rootUrl + "/cart";
 
 async function getAllSettings() {
   return await axios.get(settingsUrl + "/user");
@@ -117,6 +118,65 @@ async function updateMyProfile(data: FormData) {
   });
 }
 
+async function getCart() {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  return await axios.get(`${cartUrl}/`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+async function addToCart(data: {
+  productId: string;
+  variant?: string;
+  quantity?: number;
+  price?: number;
+  mrp?: number;
+}) {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  return await axios.post(`${cartUrl}/add`, data, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+async function updateCartItem(data: {
+  productId: string;
+  variant?: string;
+  quantity: number;
+}) {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  return await axios.put(`${cartUrl}/update`, data, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+async function removeFromCart(data: { productId: string; variant?: string }) {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  return await axios.delete(`${cartUrl}/remove`, {
+    data,
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+async function incrementCartItem(data: { productId: string; variant?: string }) {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  return await axios.put(`${cartUrl}/increment`, data, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+async function decrementCartItem(data: { productId: string; variant?: string }) {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  return await axios.put(`${cartUrl}/decrement`, data, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
 export const service = {
   getAllSettings,
   getAllBlogs,
@@ -137,4 +197,10 @@ export const service = {
   verifyOtp,
   getMyProfile,
   updateMyProfile,
+  getCart,
+  addToCart,
+  updateCartItem,
+  removeFromCart,
+  incrementCartItem,
+  decrementCartItem,
 };

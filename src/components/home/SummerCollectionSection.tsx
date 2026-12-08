@@ -346,19 +346,19 @@ export default function SummerCollectionSection({
         className="relative w-full bg-white py-10 sm:py-14 md:py-16"
         aria-label="Loading summer collection"
       >
-        <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 animate-pulse space-y-8">
+        <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 space-y-8">
           <div className="flex items-center justify-between">
             <div className="space-y-2">
-              <div className="h-8 w-36 rounded-xl bg-[#FCF6E6]" />
-              <div className="h-10 w-52 rounded-xl bg-[#FCF6E6]" />
+              <div className="h-8 w-36 rounded-xl skeleton-shimmer" />
+              <div className="h-10 w-52 rounded-xl skeleton-shimmer" />
             </div>
-            <div className="h-9 w-32 rounded-full bg-[#FCF6E6]" />
+            <div className="h-9 w-32 rounded-full skeleton-shimmer" />
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-6">
             {[1, 2, 3, 4, 5].map((n) => (
               <div
                 key={n}
-                className="aspect-[3/4] rounded-2xl bg-[#FCF6E6]"
+                className="aspect-[3/4] rounded-2xl skeleton-shimmer border border-[#E9DFCF]/60"
               />
             ))}
           </div>

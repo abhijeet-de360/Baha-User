@@ -117,16 +117,16 @@ export default function NewbornArrivals({
         className="relative w-full overflow-hidden bg-white py-10 sm:py-14 select-none font-secondary"
         aria-label="Loading arrivals"
       >
-        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 animate-pulse">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10">
           <div className="mb-8 sm:mb-10 space-y-2">
-            <div className="h-9 sm:h-11 w-44 rounded-xl bg-[#FCF6E6]" />
-            <div className="h-9 sm:h-11 w-64 rounded-xl bg-[#FCF6E6]" />
+            <div className="h-9 sm:h-11 w-44 rounded-xl skeleton-shimmer" />
+            <div className="h-9 sm:h-11 w-64 rounded-xl skeleton-shimmer" />
           </div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6 max-w-full md:max-w-[65%] lg:max-w-[70%] xl:max-w-[1050px]">
             {[1, 2, 3, 4].map((n) => (
               <div
                 key={n}
-                className="aspect-square w-full rounded-2xl bg-[#FCF6E6] border border-[#E9DFCF]"
+                className="aspect-square w-full rounded-2xl skeleton-shimmer border border-[#E9DFCF]/60"
               />
             ))}
           </div>

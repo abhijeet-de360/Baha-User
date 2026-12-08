@@ -1,7 +1,12 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useDispatch, useSelector } from "react-redux";
+import type { AppDispatch, RootState } from "@/store/store";
+import { addToCart, incrementCartItem, decrementCartItem, STATUS as CART_STATUS } from "@/store/cartSlice";
+import { Loader2 } from "lucide-react";
 import {
   Star,
   ShoppingBag,
@@ -32,17 +37,103 @@ export function ProductInfo({ product }: ProductInfoProps) {
     product.sizes.find((s) => s.inStock) || null
   );
   const [quantity, setQuantity] = useState(1);
+  const router = useRouter();
+  const dispatch = useDispatch<AppDispatch>();
+  const { cart, status: cartStatus, updatingItem } = useSelector((state: RootState) => state.cart);
+  const isAdding = cartStatus === CART_STATUS.LOADING;
+
+  const selectedSizeLabel =
+    typeof selectedSize === "object"
+      ? (selectedSize as any)?.label || ""
+      : String(selectedSize || "");
+  const itemKey = `${product.id}__${selectedSizeLabel}`;
+  const isUpdatingQty = updatingItem?.key === itemKey;
+
+  useEffect(() => {
+    const existingItem = cart?.items?.find(
+      (item: any) =>
+        String(item?.product?._id || item?.product) === String(product.id) &&
+        (item?.variant || "") === selectedSizeLabel
+    );
+    if (existingItem?.quantity) {
+      setQuantity(existingItem.quantity);
+    }
+  }, [cart, product.id, selectedSizeLabel]);
+  const isInCart = Boolean(
+    cart?.items?.some(
+      (item: any) =>
+        String(item?.product?._id || item?.product) === String(product.id) &&
+        (item?.variant || "") === selectedSizeLabel
+    )
+  );
+
+  const handleDecreaseQuantity = () => {
+    if (quantity <= 1) {
+      if (isInCart) {
+        dispatch(
+          decrementCartItem({
+            productId: String(product.id),
+            variant: selectedSizeLabel,
+            currentQuantity: quantity,
+          })
+        );
+      }
+      return;
+    }
+    const nextQty = quantity - 1;
+    setQuantity(nextQty);
+    if (isInCart) {
+      dispatch(
+        decrementCartItem({
+          productId: String(product.id),
+          variant: selectedSizeLabel,
+          currentQuantity: quantity,
+        })
+      );
+    }
+  };
+
+  const handleIncreaseQuantity = () => {
+    const nextQty = quantity + 1;
+    setQuantity(nextQty);
+    dispatch(
+      incrementCartItem({
+        productId: String(product.id),
+        variant: selectedSizeLabel,
+        currentQuantity: quantity,
+      })
+    );
+  };
+
   const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
   const [addedToCart, setAddedToCart] = useState(false);
   const [openAccordion, setOpenAccordion] = useState<string | null>("features");
 
-  const handleAddToCart = () => {
-    if (!selectedSize) {
+  const handleAddToCart = async () => {
+    if (product.sizes.length > 0 && !selectedSize) {
       alert("Please select a size first");
       return;
     }
-    setAddedToCart(true);
-    setTimeout(() => setAddedToCart(false), 2200);
+    if (isInCart) {
+      router.push("/cart");
+      return;
+    }
+    const ok = await dispatch(
+      addToCart({
+        productId: String(product.id),
+        variant:
+          typeof selectedSize === "object"
+            ? (selectedSize as any)?.label || ""
+            : String(selectedSize),
+        quantity,
+        price: product.price,
+        mrp: product.originalPrice,
+      })
+    );
+    if (ok) {
+      setAddedToCart(true);
+      setTimeout(() => setAddedToCart(false), 2200);
+    }
   };
 
   const toggleAccordion = (id: string) => {
@@ -233,42 +324,56 @@ export function ProductInfo({ product }: ProductInfoProps) {
         <div className="flex items-center justify-between border border-neutral-200 rounded-2xl p-1 bg-white sm:w-36 shrink-0 h-[52px] shadow-2xs">
           <button
             type="button"
-            onClick={() => setQuantity(Math.max(1, quantity - 1))}
-            disabled={quantity <= 1}
+            onClick={handleDecreaseQuantity}
+            disabled={quantity <= 1 || isUpdatingQty}
             aria-label="Decrease quantity"
-            className="w-10 h-full rounded-xl flex items-center justify-center text-neutral-700 hover:bg-neutral-100 disabled:opacity-30 cursor-pointer transition-colors"
+            className="w-10 h-full rounded-xl flex items-center justify-center text-neutral-700 hover:bg-neutral-100 disabled:opacity-30 cursor-pointer transition-colors disabled:cursor-not-allowed"
           >
-            <Minus className="w-4 h-4" />
+            {isUpdatingQty ? (
+              <span className="block w-4 h-4 rounded-full bg-[#E9DFCF] animate-pulse" />
+            ) : (
+              <Minus className="w-4 h-4" />
+            )}
           </button>
           <span className="font-bold text-sm text-neutral-900 w-8 text-center">
             {quantity}
           </span>
           <button
             type="button"
-            onClick={() => setQuantity(quantity + 1)}
+            disabled={isUpdatingQty}
+            onClick={handleIncreaseQuantity}
             aria-label="Increase quantity"
-            className="w-10 h-full rounded-xl flex items-center justify-center text-neutral-700 hover:bg-neutral-100 cursor-pointer transition-colors"
+            className="w-10 h-full rounded-xl flex items-center justify-center text-neutral-700 hover:bg-neutral-100 cursor-pointer transition-colors disabled:cursor-not-allowed"
           >
-            <Plus className="w-4 h-4" />
+            {isUpdatingQty ? (
+              <span className="block w-4 h-4 rounded-full bg-[#E9DFCF] animate-pulse" />
+            ) : (
+              <Plus className="w-4 h-4" />
+            )}
           </button>
         </div>
 
         {/* Add to Bag Button */}
         <button
           type="button"
+          disabled={isAdding}
           onClick={handleAddToCart}
-          className={`w-full sm:flex-1 h-[52px] min-h-[52px] px-6 rounded-2xl font-semibold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md shrink-0 ${addedToCart
+          className={`w-full sm:flex-1 h-[52px] min-h-[52px] px-6 rounded-2xl font-semibold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md shrink-0 disabled:opacity-70 disabled:cursor-not-allowed ${addedToCart
             ? "bg-emerald-600 text-white"
             : "bg-[#DC5513] hover:bg-[#c2460c] active:scale-98 text-white"
             }`}
         >
-          {addedToCart ? (
+          {isAdding ? (
+            <>
+              <Loader2 className="w-5 h-5 animate-spin" /> Adding...
+            </>
+          ) : addedToCart ? (
             <>
               <Check className="w-5 h-5" /> Added to Bag!
             </>
           ) : (
             <>
-              <ShoppingBag className="w-5 h-5" /> Add to Bag &bull; ₹{product.price * quantity}
+              <ShoppingBag className="w-5 h-5" /> Add to Bag &bull; ₹{product.price}
             </>
           )}
         </button>
