@@ -15,6 +15,10 @@ import sizeReducer from "./sizeSlice";
 import reelReducer from "./reelSlice";
 import authReducer from "./authSlice";
 import cartReducer from "./cartSlice";
+import addressReducer from "./addressSlice";
+import kidsProfileReducer from "./kidsProfileSlice";
+import wishlistReducer from "./wishlistSlice";
+import couponReducer from "./couponSlice";
 
 export const store = configureStore({
   reducer: {
@@ -34,6 +38,10 @@ export const store = configureStore({
     reel: reelReducer,
     auth: authReducer,
     cart: cartReducer,
+    address: addressReducer,
+    kidsProfile: kidsProfileReducer,
+    wishlist: wishlistReducer,
+    coupon: couponReducer,
   },
 });
 

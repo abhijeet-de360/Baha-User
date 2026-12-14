@@ -18,6 +18,13 @@ export const Header: React.FC = () => {
   const pathname = usePathname();
   const isReelsPage = pathname?.startsWith("/reels");
   const { isAuthenticated } = useSelector((state: RootState) => state.auth);
+  const cart = useSelector((state: RootState) => state.cart.cart);
+  const wishlistItems = useSelector((state: RootState) => state.wishlist.items);
+  const cartCount = (cart?.items || []).reduce(
+    (sum: number, item: any) => sum + (Number(item?.quantity) || 1),
+    0
+  );
+  const wishlistCount = wishlistItems.length;
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -269,6 +276,11 @@ export const Header: React.FC = () => {
                   aria-label="Wishlist"
                 >
                   <Heart className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2]" />
+                  {mounted && isAuthenticated && wishlistCount > 0 && (
+                    <span className="absolute top-0.5 right-0.5 min-w-4 h-4 px-1 rounded-full bg-[#DC5513] text-white text-[9px] font-bold flex items-center justify-center shadow-xs">
+                      {wishlistCount}
+                    </span>
+                  )}
                 </Link> 
 
                 {/* Notifications Icon (Desktop only) */}
@@ -305,9 +317,11 @@ export const Header: React.FC = () => {
                   aria-label="Open Shopping Bag"
                 >
                   <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2]" />
-                  <span className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-[#DC5513] text-white text-[9px] font-bold flex items-center justify-center shadow-xs">
-                    3
-                  </span>
+                  {mounted && isAuthenticated && cartCount > 0 && (
+                    <span className="absolute top-0.5 right-0.5 min-w-4 h-4 px-1 rounded-full bg-[#DC5513] text-white text-[9px] font-bold flex items-center justify-center shadow-xs">
+                      {cartCount}
+                    </span>
+                  )}
                 </Link>
 
                 {mounted && isAuthenticated ? (

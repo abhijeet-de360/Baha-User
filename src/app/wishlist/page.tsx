@@ -3,10 +3,15 @@
 import React, { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { Heart, ShoppingBag, Trash2, ArrowRight, Sparkles } from "lucide-react";
+import { useDispatch, useSelector } from "react-redux";
+import { Heart, ShoppingBag, Trash2, ArrowRight, Sparkles, Loader2, X } from "lucide-react";
+import type { AppDispatch, RootState } from "@/store/store";
+import { removeFromWishlist, STATUS as WISHLIST_STATUS } from "@/store/wishlistSlice";
+import { addToCart } from "@/store/cartSlice";
+import { useScrollLock } from "@/lib/scroll-lock";
 
 interface WishlistItem {
-  id: number;
+  id: string;
   name: string;
   category: string;
   price: number;
@@ -18,87 +23,70 @@ interface WishlistItem {
   link: string;
 }
 
-const INITIAL_WISHLIST: WishlistItem[] = [
-  {
-    id: 1,
-    name: "2-Piece Cotton Ribbed Co-ord Set",
-    category: "Co-ord Sets",
-    price: 249,
-    originalPrice: 499,
-    discount: "50% OFF",
-    image: "/assets/temp/pr1.webp",
-    size: "12-18M",
-    inStock: true,
-    link: "/products/1",
-  },
-  {
-    id: 2,
-    name: "Waffle Knit Top & Shorts Set",
-    category: "Co-ord Sets",
-    price: 249,
-    originalPrice: 499,
-    discount: "50% OFF",
-    image: "/assets/temp/pr2.webp",
-    size: "18-24M",
-    inStock: true,
-    link: "/products/2",
-  },
-  {
-    id: 3,
-    name: "Pastel Lemon Button-Down Romper",
-    category: "Rompers",
-    price: 299,
-    originalPrice: 599,
-    discount: "50% OFF",
-    image: "/assets/temp/pr3.webp",
-    size: "6-12M",
-    inStock: true,
-    link: "/products/3",
-  },
-  {
-    id: 4,
-    name: "Vintage Floral Tiered Baby Dress",
-    category: "Dresses",
-    price: 349,
-    originalPrice: 699,
-    discount: "50% OFF",
-    image: "/assets/temp/pr4.webp",
-    size: "2-3Y",
-    inStock: false,
-    link: "/products/4",
-  },
-  {
-    id: 5,
-    name: "Vintage Floral Tiered Baby Dress",
-    category: "Dresses",
-    price: 349,
-    originalPrice: 699,
-    discount: "50% OFF",
-    image: "/assets/temp/pr4.webp",
-    size: "2-3Y",
-    inStock: false,
-    link: "/products/4",
-  }
-];
-
 export default function WishlistPage() {
-  const [items, setItems] = useState<WishlistItem[]>(INITIAL_WISHLIST);
-  const [movedId, setMovedId] = useState<number | null>(null);
+  const dispatch = useDispatch<AppDispatch>();
+  const { items: rawItems, status } = useSelector((state: RootState) => state.wishlist);
+  const [movedId, setMovedId] = useState<string | null>(null);
+  const [deletingItem, setDeletingItem] = useState<WishlistItem | null>(null);
+  const [removing, setRemoving] = useState(false);
 
-  const handleRemove = (id: number) => {
-    setItems((prev) => prev.filter((item) => item.id !== id));
+  useScrollLock(Boolean(deletingItem));
+
+  const items: WishlistItem[] = rawItems.map((p: any) => {
+    const firstOpt = p?.variants?.[0]?.options?.[0];
+    const origPrice = Number(firstOpt?.price ?? 0);
+    const discPrice = Number(firstOpt?.discountPrice ?? origPrice);
+    const pct =
+      origPrice > 0 && discPrice < origPrice
+        ? Math.round(((origPrice - discPrice) / origPrice) * 100)
+        : 0;
+    return {
+      id: String(p?._id || ""),
+      name: p?.name || "",
+      category: p?.subCategory?.[0]?.name || p?.category?.[0]?.name || "",
+      price: discPrice,
+      originalPrice: origPrice,
+      discount: pct > 0 ? `${pct}% OFF` : "",
+      image: p?.variants?.[0]?.images?.[0]?.imageUrl || "",
+      size: firstOpt?.size?.name || "Free Size",
+      inStock: (firstOpt?.stock ?? 1) > 0,
+      link: `/products/${p?.slug || p?._id}`,
+    };
+  });
+
+  const isLoading = status === WISHLIST_STATUS.LOADING && items.length === 0;
+
+  const handleConfirmRemove = async () => {
+    if (!deletingItem || removing) return;
+    setRemoving(true);
+    await dispatch(removeFromWishlist(deletingItem.id));
+    setRemoving(false);
+    setDeletingItem(null);
   };
 
-  const handleMoveToCart = (id: number) => {
-    setMovedId(id);
-    setTimeout(() => {
-      setItems((prev) => prev.filter((item) => item.id !== id));
-      setMovedId(null);
-    }, 900);
+  const handleMoveToCart = async (item: WishlistItem) => {
+    setMovedId(item.id);
+    const ok = await dispatch(
+      addToCart({
+        productId: item.id,
+        variant: item.size,
+        quantity: 1,
+        price: item.price,
+        mrp: item.originalPrice,
+      })
+    );
+    if (ok) {
+      await dispatch(removeFromWishlist(item.id));
+    }
+    setMovedId(null);
   };
 
-  const handleMoveAllToCart = () => {
-    setItems([]);
+  const handleMoveAllToCart = async () => {
+    for (const item of items) {
+      if (item.inStock) {
+        await handleMoveToCart(item);
+      }
+    }
   };
 
   return (
@@ -135,8 +123,13 @@ export default function WishlistPage() {
           )}
         </div>
 
-        {/* Empty State */}
-        {items.length === 0 ? (
+        {/* Loading / Empty State / Grid */}
+        {isLoading ? (
+          <div className="py-20 flex items-center justify-center gap-2 text-sm text-[#786C65]">
+            <Loader2 className="w-5 h-5 animate-spin text-[#0D03AE]" />
+            <span>Loading your wishlist...</span>
+          </div>
+        ) : items.length === 0 ? (
           <div className="py-20 text-center flex flex-col items-center justify-center max-w-md mx-auto">
             <div className="w-20 h-20 rounded-full bg-[#FFE4CF] text-[#DC5513] flex items-center justify-center mb-5 shadow-xs">
               <Heart className="w-9 h-9" />
@@ -179,7 +172,7 @@ export default function WishlistPage() {
 
                   {/* Remove Button (Top-Right) */}
                   <button
-                    onClick={() => handleRemove(item.id)}
+                    onClick={() => setDeletingItem(item)}
                     aria-label="Remove item"
                     className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-white/90 backdrop-blur-xs text-neutral-500 hover:text-red-600 hover:bg-white flex items-center justify-center transition-all shadow-xs cursor-pointer z-10"
                   >
@@ -231,11 +224,15 @@ export default function WishlistPage() {
                     </div>
 
                     <button
-                      onClick={() => handleMoveToCart(item.id)}
-                      disabled={!item.inStock}
+                      onClick={() => handleMoveToCart(item)}
+                      disabled={!item.inStock || movedId === item.id}
                       className="px-3 sm:px-3.5 py-1.5 rounded-full bg-[#0D03AE] hover:bg-[#090280] disabled:bg-neutral-300 disabled:cursor-not-allowed text-white text-xs font-semibold flex items-center gap-1.5 transition-all active:scale-95 shadow-xs cursor-pointer"
                     >
-                      <ShoppingBag className="w-3.5 h-3.5" />
+                      {movedId === item.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <ShoppingBag className="w-3.5 h-3.5" />
+                      )}
                       <span className="hidden sm:inline">Add to Bag</span>
                       <span className="sm:hidden">Add</span>
                     </button>
@@ -249,6 +246,69 @@ export default function WishlistPage() {
         {/* Dedicated Mobile Spacer to prevent overlap with floating bottom nav */}
         <div className="h-24 lg:hidden" aria-hidden="true" />
       </div>
+
+      {/* Remove Wishlist Item Confirmation Modal */}
+      {deletingItem && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingItem(null)}
+              disabled={removing}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Remove from Wishlist?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingItem.name}</strong> from your
+              wishlist?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={removing}
+                onClick={() => setDeletingItem(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={removing}
+                onClick={handleConfirmRemove}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {removing ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Removing...</span>
+                  </>
+                ) : (
+                  <span>Remove</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

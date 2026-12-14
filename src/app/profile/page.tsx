@@ -4,6 +4,22 @@ import React, { useState, useRef, useEffect } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import type { AppDispatch, RootState } from "@/store/store";
 import { updateMyProfile, STATUS } from "@/store/authSlice";
+import {
+  getAddresses,
+  createAddress,
+  updateAddress,
+  deleteAddress,
+  STATUS as ADDRESS_STATUS,
+  type AddressPayload,
+  type UserAddress,
+} from "@/store/addressSlice";
+import {
+  getKidProfiles,
+  createKidProfile,
+  updateKidProfile,
+  deleteKidProfile,
+  type KidProfile as KidProfileItem,
+} from "@/store/kidsProfileSlice";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -22,6 +38,11 @@ import {
   Sparkles,
   Camera,
   Package,
+  MapPin,
+  Edit2,
+  Home,
+  Briefcase,
+  Loader2,
 } from "lucide-react";
 import { useScrollLock } from "@/lib/scroll-lock";
 
@@ -60,8 +81,12 @@ export default function ProfilePage() {
   const dispatch = useDispatch<AppDispatch>();
   const { user, isAuthenticated, status } = useSelector((state: RootState) => state.auth);
   const isSaving = status === STATUS.LOADING;
-  const isProfileLoading = isAuthenticated && !user && status !== STATUS.ERROR;
-  const [kids, setKids] = useState<KidProfile[]>([]);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const isProfileLoading = mounted && isAuthenticated && !user && status !== STATUS.ERROR;
+  const { kids, saving: kidSaving } = useSelector(
+    (state: RootState) => state.kidsProfile
+  );
   const [selectedKidId, setSelectedKidId] = useState<string>("");
 
   // Profile Form State
@@ -73,7 +98,7 @@ export default function ProfilePage() {
 
   useEffect(() => {
     if (!user) return;
-    setProfileName(user.name || "");
+    setProfileName(user.name && user.name !== "Baha Parent" ? user.name : "");
     setProfileEmail(user.email || "");
     setProfilePhone(user.phone || "");
     setProfileAvatar(user.image || "");
@@ -81,23 +106,123 @@ export default function ProfilePage() {
   const [savedSuccess, setSavedSuccess] = useState(false);
   const profileAvatarInputRef = useRef<HTMLInputElement>(null);
 
-  // Add Child Modal State
+  // Add / Edit Child Modal State
   const [isAddChildOpen, setIsAddChildOpen] = useState(false);
+  const [editingKidId, setEditingKidId] = useState<string | null>(null);
+  const [deletingKid, setDeletingKid] = useState<KidProfileItem | null>(null);
+  const [kidDeleting, setKidDeleting] = useState(false);
   const [newChildName, setNewChildName] = useState("");
   const [newChildAge, setNewChildAge] = useState("");
   const [newChildGender, setNewChildGender] = useState<"Girl" | "Boy">("Girl");
   const [newChildRelation, setNewChildRelation] = useState("Daughter");
   const [newChildSize, setNewChildSize] = useState("6-12M");
   const [newChildImage, setNewChildImage] = useState<string | null>(null);
+  const [newChildImageFile, setNewChildImageFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Delete Account Confirmation Modal State
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [deleteConfirmationText, setDeleteConfirmationText] = useState("");
 
-  useScrollLock(isAddChildOpen || isDeleteModalOpen);
+  // Saved Addresses State
+  const {
+    addresses,
+    status: addressStatus,
+    saving: addressSaving,
+  } = useSelector((state: RootState) => state.address);
+  const addressesLoading = addressStatus === ADDRESS_STATUS.LOADING;
+  const [isAddressModalOpen, setIsAddressModalOpen] = useState(false);
+  const [deletingAddress, setDeletingAddress] = useState<UserAddress | null>(null);
+  const [addressDeleting, setAddressDeleting] = useState(false);
+  const [editingAddressId, setEditingAddressId] = useState<string | null>(null);
+  const [addressType, setAddressType] = useState<"home" | "office" | "other">("home");
+  const [addrName, setAddrName] = useState("");
+  const [addrPhone, setAddrPhone] = useState("");
+  const [addressLine1, setAddressLine1] = useState("");
+  const [addressLine2, setAddressLine2] = useState("");
+  const [city, setCity] = useState("");
+  const [stateName, setStateName] = useState("");
+  const [pinCode, setPinCode] = useState("");
+  const [isDefaultAddr, setIsDefaultAddr] = useState(false);
 
-  const selectedKid = kids.find((k) => k.id === selectedKidId) || kids[0];
+  useScrollLock(
+    isAddChildOpen ||
+      isDeleteModalOpen ||
+      isAddressModalOpen ||
+      Boolean(deletingAddress) ||
+      Boolean(deletingKid)
+  );
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      dispatch(getAddresses());
+      dispatch(getKidProfiles());
+    }
+  }, [dispatch, isAuthenticated]);
+
+  const openAddAddressModal = () => {
+    setEditingAddressId(null);
+    setAddressType("home");
+    setAddrName(user?.name && user.name !== "Baha Parent" ? user.name : "");
+    setAddrPhone(user?.phone || "");
+    setAddressLine1("");
+    setAddressLine2("");
+    setCity("");
+    setStateName("");
+    setPinCode("");
+    setIsDefaultAddr(addresses.length === 0);
+    setIsAddressModalOpen(true);
+  };
+
+  const openEditAddressModal = (addr: UserAddress) => {
+    setEditingAddressId(addr._id);
+    setAddressType(addr.addressType || "home");
+    setAddrName(addr.name || "");
+    setAddrPhone(addr.phone || "");
+    setAddressLine1(addr.addressLine1 || "");
+    setAddressLine2(addr.addressLine2 || "");
+    setCity(addr.city || "");
+    setStateName(addr.state || "");
+    setPinCode(addr.pinCode || "");
+    setIsDefaultAddr(Boolean(addr.isDefault));
+    setIsAddressModalOpen(true);
+  };
+
+  const handleSaveAddress = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (addressSaving) return;
+    const payload: AddressPayload = {
+      addressType,
+      name: addrName.trim(),
+      phone: addrPhone.trim(),
+      addressLine1: addressLine1.trim(),
+      addressLine2: addressLine2.trim(),
+      city: city.trim(),
+      state: stateName.trim(),
+      pinCode: pinCode.trim(),
+      isDefault: isDefaultAddr,
+    };
+    const ok = editingAddressId
+      ? await dispatch(updateAddress(editingAddressId, payload))
+      : await dispatch(createAddress(payload));
+    if (ok) {
+      setIsAddressModalOpen(false);
+    }
+  };
+
+  const handleConfirmDeleteAddress = async () => {
+    if (!deletingAddress || addressDeleting) return;
+    setAddressDeleting(true);
+    await dispatch(deleteAddress(deletingAddress._id));
+    setAddressDeleting(false);
+    setDeletingAddress(null);
+  };
+
+  const handleSetDefaultAddress = async (id: string) => {
+    await dispatch(updateAddress(id, { isDefault: true }));
+  };
+
+  const selectedKid = kids.find((k) => k._id === selectedKidId) || kids[0];
 
   const handleProfileAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -131,7 +256,7 @@ export default function ProfilePage() {
   const handleChildImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      setProfileAvatarFile(file);
+      setNewChildImageFile(file);
       const reader = new FileReader();
       reader.onload = (event) => {
         setNewChildImage(event.target?.result as string);
@@ -140,48 +265,67 @@ export default function ProfilePage() {
     }
   };
 
-  const handleSaveChild = (e: React.FormEvent) => {
+  const openAddChildModal = () => {
+    setEditingKidId(null);
+    setNewChildName("");
+    setNewChildAge("");
+    setNewChildGender("Girl");
+    setNewChildRelation("Daughter");
+    setNewChildSize("6-12M");
+    setNewChildImage(null);
+    setNewChildImageFile(null);
+    setIsAddChildOpen(true);
+  };
+
+  const openEditChildModal = (kid: KidProfileItem) => {
+    setEditingKidId(kid._id);
+    setNewChildName(kid.name || "");
+    setNewChildAge(kid.age || "");
+    setNewChildGender(kid.gender || "Girl");
+    setNewChildRelation(kid.relation || "Daughter");
+    setNewChildSize(kid.size || "6-12M");
+    setNewChildImage(kid.avatar || null);
+    setNewChildImageFile(null);
+    setIsAddChildOpen(true);
+  };
+
+  const handleSaveChild = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (kidSaving) return;
     if (!newChildName.trim() || !newChildAge.trim()) {
       alert("Please enter the child's name and age.");
       return;
     }
 
-    const defaultAvatar =
-      newChildGender === "Girl"
-        ? "/assets/temp/review-baby2.webp"
-        : "/assets/temp/review-photo3.webp";
+    const fd = new FormData();
+    fd.append("name", newChildName.trim());
+    fd.append("relation", newChildRelation);
+    fd.append("age", newChildAge.trim());
+    fd.append("size", newChildSize);
+    fd.append("gender", newChildGender);
+    if (newChildImageFile) {
+      fd.append("avatar", newChildImageFile);
+    }
 
-    const newKid: KidProfile = {
-      id: "k" + (kids.length + 1),
-      name: newChildName.trim(),
-      relation: newChildRelation,
-      age: newChildAge.trim(),
-      size: newChildSize,
-      gender: newChildGender,
-      avatar: newChildImage || defaultAvatar,
-    };
-
-    setKids((prev) => [...prev, newKid]);
-    setSelectedKidId(newKid.id);
-
-    // Reset Form & Close Modal
-    setNewChildName("");
-    setNewChildAge("");
-    setNewChildImage(null);
-    setIsAddChildOpen(false);
+    const ok = editingKidId
+      ? await dispatch(updateKidProfile(editingKidId, fd))
+      : await dispatch(createKidProfile(fd));
+    if (ok) {
+      setEditingKidId(null);
+      setNewChildName("");
+      setNewChildAge("");
+      setNewChildImage(null);
+      setNewChildImageFile(null);
+      setIsAddChildOpen(false);
+    }
   };
 
-  const handleDeleteKid = (kidId: string) => {
-    if (kids.length <= 1) {
-      alert("You need at least one child profile.");
-      return;
-    }
-    const remaining = kids.filter((k) => k.id !== kidId);
-    setKids(remaining);
-    if (selectedKidId === kidId) {
-      setSelectedKidId(remaining[0].id);
-    }
+  const handleConfirmDeleteKid = async () => {
+    if (!deletingKid || kidDeleting) return;
+    setKidDeleting(true);
+    await dispatch(deleteKidProfile(deletingKid._id));
+    setKidDeleting(false);
+    setDeletingKid(null);
   };
 
   const handleConfirmDeleteAccount = () => {
@@ -195,21 +339,1586 @@ export default function ProfilePage() {
 
   if (isProfileLoading) {
     return (
-      <div className="min-h-screen bg-[#FFFCF6] pt-28 sm:pt-32 pb-24 px-4 sm:px-6 lg:px-10">
-        <div className="max-w-5xl mx-auto space-y-8 animate-pulse" aria-label="Loading profile">
-          <div className="h-8 w-48 rounded-xl bg-[#EFE8D8]" />
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="h-64 rounded-3xl bg-[#FCF6E6] border border-[#E9DFCF]" />
-            <div className="lg:col-span-2 h-80 rounded-3xl bg-[#FCF6E6] border border-[#E9DFCF] p-6 space-y-4">
-              <div className="h-5 w-40 rounded bg-[#EFE8D8]" />
-              <div className="h-11 w-full rounded-xl bg-[#EFE8D8]" />
-              <div className="h-11 w-full rounded-xl bg-[#EFE8D8]" />
-              <div className="h-11 w-full rounded-xl bg-[#EFE8D8]" />
-              <div className="h-11 w-40 rounded-full bg-[#EFE8D8]" />
+      <div className="min-h-screen bg-[#fffcf6] pt-28 sm:pt-32 pb-48 sm:pb-32 lg:pb-24 font-secondary">
+        <div
+          className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 space-y-8 animate-pulse"
+          aria-label="Loading profile"
+        >
+          {/* Breadcrumb & Header Skeleton */}
+          <div className="h-4 w-36 rounded-full bg-[#EFE8D8]" />
+          <div className="pb-4 border-b border-[#E7DEC8] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-2">
+              <div className="h-9 w-72 rounded-xl bg-[#EFE8D8]" />
+              <div className="h-4 w-96 max-w-full rounded-full bg-[#EFE8D8]" />
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
             </div>
           </div>
         </div>
-      </div>
+      )}
+    </div>
+            <div className="h-9 w-56 rounded-full bg-[#EFE8D8]" />
+            {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+
+          {/* Section 1: Account Details Skeleton */}
+          <div className="bg-[#FFFBF0]/80 rounded-3xl border border-[#E7DEC8] p-6 sm:p-8 space-y-6">
+            <div className="flex items-center gap-2.5 pb-4 border-b border-[#E7DEC8]">
+              <div className="w-9 h-9 rounded-2xl bg-[#EFE8D8]" />
+              <div className="space-y-1.5">
+                <div className="h-5 w-36 rounded bg-[#EFE8D8]" />
+                <div className="h-3 w-56 rounded bg-[#EFE8D8]" />
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+            <div className="flex items-center gap-4">
+              <div className="w-20 h-20 rounded-full bg-[#EFE8D8] shrink-0" />
+              <div className="space-y-2">
+                <div className="h-4 w-28 rounded bg-[#EFE8D8]" />
+                <div className="h-3 w-44 rounded bg-[#EFE8D8]" />
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {[1, 2, 3, 4].map((n) => (
+                <div key={n} className="space-y-2">
+                  <div className="h-3 w-24 rounded bg-[#EFE8D8]" />
+                  <div className="h-11 w-full rounded-2xl bg-[#EFE8D8]" />
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+              ))}
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+            <div className="flex justify-end">
+              <div className="h-10 w-44 rounded-full bg-[#EFE8D8]" />
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+            {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+
+          {/* Section 2: Kids Profiles Skeleton */}
+          <div className="bg-[#FFFBF0]/80 rounded-3xl border border-[#E7DEC8] p-6 sm:p-8 space-y-6">
+            <div className="flex items-center justify-between pb-4 border-b border-[#E7DEC8]">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-2xl bg-[#EFE8D8]" />
+                <div className="space-y-1.5">
+                  <div className="h-5 w-32 rounded bg-[#EFE8D8]" />
+                  <div className="h-3 w-64 max-w-full rounded bg-[#EFE8D8]" />
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+              <div className="h-9 w-28 rounded-full bg-[#EFE8D8]" />
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4.5">
+              {[1, 2, 3].map((n) => (
+                <div key={n} className="h-36 rounded-3xl bg-[#FAF8E8] border border-[#E7DEC8]" />
+              ))}
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+            {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+
+          {/* Section 3: Saved Addresses Skeleton */}
+          <div className="bg-[#FFFBF0]/80 rounded-3xl border border-[#E7DEC8] p-6 sm:p-8 space-y-6">
+            <div className="flex items-center justify-between pb-4 border-b border-[#E7DEC8]">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-2xl bg-[#EFE8D8]" />
+                <div className="space-y-1.5">
+                  <div className="h-5 w-36 rounded bg-[#EFE8D8]" />
+                  <div className="h-3 w-60 max-w-full rounded bg-[#EFE8D8]" />
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+              <div className="h-9 w-32 rounded-full bg-[#EFE8D8]" />
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {[1, 2].map((n) => (
+                <div key={n} className="h-40 rounded-3xl bg-[#FAF8E8] border border-[#E7DEC8]" />
+              ))}
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+            {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+
+          {/* Section 4: Danger Zone Skeleton */}
+          <div className="bg-[#FFFBF0]/80 rounded-3xl border border-rose-200 p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-2">
+              <div className="h-5 w-36 rounded bg-[#EFE8D8]" />
+              <div className="h-3.5 w-80 max-w-full rounded bg-[#EFE8D8]" />
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+            <div className="h-10 w-40 rounded-full bg-[#EFE8D8]" />
+            {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+          {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+        {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
     );
   }
 
@@ -227,7 +1936,69 @@ export default function ProfilePage() {
           </Link>
           <span>/</span>
           <span className="font-semibold text-neutral-800">My Account</span>
+          {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
         </div>
+      )}
+    </div>
 
         {/* Page Title & Tagline */}
         <div className="mb-8 pb-4 border-b border-[#E7DEC8] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -238,7 +2009,69 @@ export default function ProfilePage() {
             <p className="text-xs sm:text-sm text-neutral-500 mt-1 font-jost">
               Manage your personal profile details, baby sizing profiles, and account preferences.
             </p>
+            {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
           </div>
+        </div>
+      )}
+    </div>
 
           <Link
             href="/orders"
@@ -247,7 +2080,69 @@ export default function ProfilePage() {
             <Package className="w-3.5 h-3.5 text-[#0D03AE] group-hover:text-white transition-colors" />
             <span>My Orders &amp; Delivery History &rarr;</span>
           </Link>
+          {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
         </div>
+      )}
+    </div>
 
         <div className="space-y-8 font-jost">
           {/* Section 1: Profile Edit View */}
@@ -256,41 +2151,479 @@ export default function ProfilePage() {
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-2xl bg-[#0D03AE] text-white flex items-center justify-center">
                   <User className="w-4 h-4" />
-                </div>
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
                 <div>
                   <h2 className="font-bold text-lg text-neutral-900">Profile Details</h2>
                   <p className="text-xs text-neutral-500">
                     Update your personal contact information
                   </p>
-                </div>
-              </div>
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
 
               {savedSuccess && (
                 <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold animate-in fade-in">
                   <Check className="w-3.5 h-3.5" />
                   <span>Changes Saved</span>
-                </div>
-              )}
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
             </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+              )}
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
 
             <form onSubmit={handleSaveProfile} className="space-y-6">
               {/* Avatar Edit Row */}
               <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-                <div className="relative w-20 h-20 rounded-full overflow-hidden border-2 border-[#0D03AE] bg-[#FAF8E8] shrink-0 group">
-                  <Image
-                    src={profileAvatar}
-                    alt={profileName}
-                    fill
-                    sizes="80px"
-                    className="object-cover"
-                  />
+                <div className="relative w-20 h-20 rounded-full overflow-hidden border-2 border-[#0D03AE] bg-[#FAF8E8] shrink-0 group flex items-center justify-center">
+                  {profileAvatar ? (
+                    <Image
+                      src={profileAvatar}
+                      alt={profileName || "Profile"}
+                      fill
+                      sizes="80px"
+                      className="object-cover"
+                    />
+                  ) : (
+                    <User className="w-8 h-8 text-neutral-400" />
+                  )}
                   <div
                     onClick={() => profileAvatarInputRef.current?.click()}
                     className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity cursor-pointer text-white"
                   >
                     <Camera className="w-5 h-5" />
-                  </div>
-                </div>
+                    {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
 
                 <div>
                   <button
@@ -310,8 +2643,132 @@ export default function ProfilePage() {
                     onChange={handleProfileAvatarChange}
                     className="hidden"
                   />
-                </div>
-              </div>
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
 
               {/* Form Input Fields */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -328,8 +2785,132 @@ export default function ProfilePage() {
                       onChange={(e) => setProfileName(e.target.value)}
                       className="w-full bg-[#FAF8E8] border border-[#E7DEC8] rounded-2xl pl-10 pr-4 py-2.5 text-sm text-neutral-900 placeholder:text-neutral-400 outline-none focus:border-[#0D03AE] focus:bg-[#FFFBF0] transition-all"
                     />
-                  </div>
-                </div>
+                    {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
 
                 <div>
                   <label className="block text-xs font-bold text-neutral-700 uppercase tracking-wide mb-1.5">
@@ -344,8 +2925,132 @@ export default function ProfilePage() {
                       onChange={(e) => setProfileEmail(e.target.value)}
                       className="w-full bg-[#FAF8E8] border border-[#E7DEC8] rounded-2xl pl-10 pr-4 py-2.5 text-sm text-neutral-900 placeholder:text-neutral-400 outline-none focus:border-[#0D03AE] focus:bg-[#FFFBF0] transition-all"
                     />
-                  </div>
-                </div>
+                    {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
 
                 <div>
                   <label className="block text-xs font-bold text-neutral-700 uppercase tracking-wide mb-1.5">
@@ -359,8 +3064,132 @@ export default function ProfilePage() {
                       readOnly
                       className="w-full bg-[#F3EFE2] border border-[#E7DEC8] rounded-2xl pl-10 pr-4 py-2.5 text-sm text-neutral-500 cursor-not-allowed outline-none"
                     />
-                  </div>
-                </div>
+                    {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
 
                 <div>
                   <label className="block text-xs font-bold text-neutral-700 uppercase tracking-wide mb-1.5">
@@ -371,21 +3200,339 @@ export default function ProfilePage() {
                     <span className="text-[11px] text-neutral-500 font-normal">
                       0 Coins Available
                     </span>
-                  </div>
-                </div>
-              </div>
+                    {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
 
               {/* Save Profile Button */}
               <div className="flex items-center justify-end pt-2">
                 <button
                   type="submit"
-                  className="px-6 py-2.5 rounded-full bg-[#0D03AE] text-white hover:bg-[#DC5513] text-xs font-bold transition-colors cursor-pointer shadow-xs"
+                  disabled={isSaving}
+                  className="px-6 py-2.5 rounded-full bg-[#0D03AE] text-white hover:bg-[#DC5513] disabled:opacity-60 disabled:cursor-not-allowed text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center gap-2"
                 >
-                  Save Profile Changes
+                  {isSaving ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Saving...</span>
+                    </>
+                  ) : (
+                    <span>Save Profile Changes</span>
+                  )}
                 </button>
-              </div>
-            </form>
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
           </div>
+        </div>
+      )}
+    </div>
+            </form>
+            {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
 
           {/* Section 2: Kids Profiles View */}
           <div className="bg-[#FFFBF0]/80 rounded-3xl border border-[#E7DEC8] p-6 sm:p-8 shadow-xs">
@@ -393,53 +3540,1866 @@ export default function ProfilePage() {
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-2xl bg-[#FFF8E0] text-[#DC5513] border border-[#FED174]/60 flex items-center justify-center">
                   <Baby className="w-4.5 h-4.5" />
-                </div>
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
                 <div>
                   <h2 className="font-bold text-lg text-neutral-900">Kids Profiles</h2>
                   <p className="text-xs text-neutral-500">
                     Get tailored age and size recommendations for each little one
                   </p>
-                </div>
-              </div>
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
 
               <button
                 type="button"
-                onClick={() => setIsAddChildOpen(true)}
+                onClick={openAddChildModal}
                 className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#0D03AE] text-white hover:bg-[#DC5513] text-xs font-bold transition-colors cursor-pointer shadow-xs"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Add Child</span>
               </button>
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
             </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
 
             {/* Kids Cards Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 gap-4.5">
               {kids.map((kid) => {
-                const isSelected = selectedKidId === kid.id;
+                const isSelected = selectedKidId === kid._id;
 
                 if (isProfileLoading) {
     return (
-      <div className="min-h-screen bg-[#FFFCF6] pt-28 sm:pt-32 pb-24 px-4 sm:px-6 lg:px-10">
-        <div className="max-w-5xl mx-auto space-y-8 animate-pulse" aria-label="Loading profile">
-          <div className="h-8 w-48 rounded-xl bg-[#EFE8D8]" />
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="h-64 rounded-3xl bg-[#FCF6E6] border border-[#E9DFCF]" />
-            <div className="lg:col-span-2 h-80 rounded-3xl bg-[#FCF6E6] border border-[#E9DFCF] p-6 space-y-4">
-              <div className="h-5 w-40 rounded bg-[#EFE8D8]" />
-              <div className="h-11 w-full rounded-xl bg-[#EFE8D8]" />
-              <div className="h-11 w-full rounded-xl bg-[#EFE8D8]" />
-              <div className="h-11 w-full rounded-xl bg-[#EFE8D8]" />
-              <div className="h-11 w-40 rounded-full bg-[#EFE8D8]" />
+      <div className="min-h-screen bg-[#fffcf6] pt-28 sm:pt-32 pb-48 sm:pb-32 lg:pb-24 font-secondary">
+        <div
+          className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 space-y-8 animate-pulse"
+          aria-label="Loading profile"
+        >
+          {/* Breadcrumb & Header Skeleton */}
+          <div className="h-4 w-36 rounded-full bg-[#EFE8D8]" />
+          <div className="pb-4 border-b border-[#E7DEC8] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-2">
+              <div className="h-9 w-72 rounded-xl bg-[#EFE8D8]" />
+              <div className="h-4 w-96 max-w-full rounded-full bg-[#EFE8D8]" />
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
             </div>
           </div>
         </div>
-      </div>
+      )}
+    </div>
+            <div className="h-9 w-56 rounded-full bg-[#EFE8D8]" />
+            {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+
+          {/* Section 1: Account Details Skeleton */}
+          <div className="bg-[#FFFBF0]/80 rounded-3xl border border-[#E7DEC8] p-6 sm:p-8 space-y-6">
+            <div className="flex items-center gap-2.5 pb-4 border-b border-[#E7DEC8]">
+              <div className="w-9 h-9 rounded-2xl bg-[#EFE8D8]" />
+              <div className="space-y-1.5">
+                <div className="h-5 w-36 rounded bg-[#EFE8D8]" />
+                <div className="h-3 w-56 rounded bg-[#EFE8D8]" />
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+            <div className="flex items-center gap-4">
+              <div className="w-20 h-20 rounded-full bg-[#EFE8D8] shrink-0" />
+              <div className="space-y-2">
+                <div className="h-4 w-28 rounded bg-[#EFE8D8]" />
+                <div className="h-3 w-44 rounded bg-[#EFE8D8]" />
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {[1, 2, 3, 4].map((n) => (
+                <div key={n} className="space-y-2">
+                  <div className="h-3 w-24 rounded bg-[#EFE8D8]" />
+                  <div className="h-11 w-full rounded-2xl bg-[#EFE8D8]" />
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+              ))}
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+            <div className="flex justify-end">
+              <div className="h-10 w-44 rounded-full bg-[#EFE8D8]" />
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+            {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+
+          {/* Section 2: Kids Profiles Skeleton */}
+          <div className="bg-[#FFFBF0]/80 rounded-3xl border border-[#E7DEC8] p-6 sm:p-8 space-y-6">
+            <div className="flex items-center justify-between pb-4 border-b border-[#E7DEC8]">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-2xl bg-[#EFE8D8]" />
+                <div className="space-y-1.5">
+                  <div className="h-5 w-32 rounded bg-[#EFE8D8]" />
+                  <div className="h-3 w-64 max-w-full rounded bg-[#EFE8D8]" />
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+              <div className="h-9 w-28 rounded-full bg-[#EFE8D8]" />
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4.5">
+              {[1, 2, 3].map((n) => (
+                <div key={n} className="h-36 rounded-3xl bg-[#FAF8E8] border border-[#E7DEC8]" />
+              ))}
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+            {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+
+          {/* Section 3: Saved Addresses Skeleton */}
+          <div className="bg-[#FFFBF0]/80 rounded-3xl border border-[#E7DEC8] p-6 sm:p-8 space-y-6">
+            <div className="flex items-center justify-between pb-4 border-b border-[#E7DEC8]">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-2xl bg-[#EFE8D8]" />
+                <div className="space-y-1.5">
+                  <div className="h-5 w-36 rounded bg-[#EFE8D8]" />
+                  <div className="h-3 w-60 max-w-full rounded bg-[#EFE8D8]" />
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+              <div className="h-9 w-32 rounded-full bg-[#EFE8D8]" />
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {[1, 2].map((n) => (
+                <div key={n} className="h-40 rounded-3xl bg-[#FAF8E8] border border-[#E7DEC8]" />
+              ))}
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+            {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+
+          {/* Section 4: Danger Zone Skeleton */}
+          <div className="bg-[#FFFBF0]/80 rounded-3xl border border-rose-200 p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-2">
+              <div className="h-5 w-36 rounded bg-[#EFE8D8]" />
+              <div className="h-3.5 w-80 max-w-full rounded bg-[#EFE8D8]" />
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+            <div className="h-10 w-40 rounded-full bg-[#EFE8D8]" />
+            {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+          {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+        {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
     );
   }
 
   return (
                   <div
-                    key={kid.id}
+                    key={kid._id}
                     className={`p-4 rounded-2xl border transition-all relative flex flex-col justify-between ${
                       isSelected
                         ? "bg-[#FFF8E0] border-[#0D03AE] shadow-xs ring-2 ring-[#0D03AE]/20"
@@ -456,7 +5416,69 @@ export default function ProfilePage() {
                             sizes="56px"
                             className="object-cover"
                           />
-                        </div>
+                          {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
                         <div>
                           <div className="flex items-center gap-2">
                             <h3 className="font-bold text-base text-neutral-900">
@@ -465,33 +5487,291 @@ export default function ProfilePage() {
                             <span className="text-[10px] uppercase font-bold text-neutral-500 bg-white/70 px-2 py-0.5 rounded-full border border-[#E7DEC8]">
                               {kid.relation}
                             </span>
-                          </div>
+                            {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
                           <p className="text-xs text-neutral-600 mt-1">
                             Age: <strong>{kid.age}</strong> &bull; Gender: {kid.gender}
                           </p>
                           <p className="text-xs text-[#0D03AE] font-bold mt-0.5">
                             Recommended Size: {kid.size}
                           </p>
-                        </div>
-                      </div>
+                          {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
 
-                      {/* Remove Kid Button */}
-                      {kids.length > 1 && (
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                        {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+
+                      {/* Edit & Remove Kid Buttons */}
+                      <div className="flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => handleDeleteKid(kid.id)}
+                          onClick={() => openEditChildModal(kid)}
+                          className="p-1.5 rounded-full text-neutral-500 hover:text-[#0D03AE] hover:bg-white transition-colors cursor-pointer"
+                          title="Edit child"
+                          aria-label="Edit child"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeletingKid(kid)}
                           className="p-1.5 rounded-full text-neutral-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
                           title="Remove child"
+                          aria-label="Remove child"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
-                      )}
-                    </div>
+                      </div>
+                      {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
 
                     <div className="mt-4 pt-3 border-t border-[#E7DEC8]/60 flex items-center justify-between">
                       <button
                         type="button"
-                        onClick={() => setSelectedKidId(kid.id)}
+                        onClick={() => setSelectedKidId(kid._id)}
                         className={`text-xs font-bold cursor-pointer transition-colors ${
                           isSelected
                             ? "text-[#0D03AE]"
@@ -507,26 +5787,1391 @@ export default function ProfilePage() {
                       >
                         Shop {kid.size} &rarr;
                       </Link>
-                    </div>
-                  </div>
-                );
-              })}
+                      {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
             </div>
           </div>
+        </div>
+      )}
+    </div>
+                    {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
 
-          {/* Section 3: Delete Account Danger Zone */}
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                );
+              })}
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+            {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+
+          {/* Section 3: Saved Addresses */}
+          <div className="bg-[#FFFBF0]/80 rounded-3xl border border-[#E7DEC8] p-6 sm:p-8 shadow-xs">
+            <div className="flex items-center justify-between pb-4 border-b border-[#E7DEC8] mb-6">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-2xl bg-[#FFF8E0] text-[#DC5513] border border-[#FED174]/60 flex items-center justify-center">
+                  <MapPin className="w-4.5 h-4.5" />
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                <div>
+                  <h2 className="font-bold text-lg text-neutral-900">Saved Addresses</h2>
+                  <p className="text-xs text-neutral-500">
+                    Manage your delivery addresses for faster checkout
+                  </p>
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+
+              <button
+                type="button"
+                onClick={openAddAddressModal}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#0D03AE] text-white hover:bg-[#DC5513] text-xs font-bold transition-colors cursor-pointer shadow-xs"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Address</span>
+              </button>
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+
+            {addressesLoading ? (
+              <div className="flex items-center justify-center py-10 text-xs text-neutral-500 gap-2">
+                <Loader2 className="w-4 h-4 animate-spin text-[#0D03AE]" />
+                <span>Loading saved addresses...</span>
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+            ) : addresses.length === 0 ? (
+              <div className="text-center py-10 px-4 rounded-2xl border border-dashed border-[#E7DEC8] bg-[#FAF8E8]/50">
+                <MapPin className="w-7 h-7 text-neutral-400 mx-auto mb-2" />
+                <p className="text-sm font-semibold text-neutral-700">No addresses saved yet</p>
+                <p className="text-xs text-neutral-500 mt-1 mb-4">
+                  Add a home or office address for quick delivery at checkout.
+                </p>
+                <button
+                  type="button"
+                  onClick={openAddAddressModal}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#0D03AE] text-white hover:bg-[#DC5513] text-xs font-bold transition-colors cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Your First Address</span>
+                </button>
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {addresses.map((addr) => (
+                  <div
+                    key={addr._id}
+                    className={`p-5 rounded-3xl border transition-all flex flex-col justify-between ${
+                      addr.isDefault
+                        ? "bg-[#FFF8E0]/80 border-[#0D03AE]/40 shadow-sm"
+                        : "bg-[#FAF8E8] border-[#E7DEC8] hover:border-[#0D03AE]/30"
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-3">
+                        <div className="flex items-center gap-2">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white border border-[#E7DEC8] text-[11px] font-bold text-neutral-800 capitalize">
+                            {addr.addressType === "office" ? (
+                              <Briefcase className="w-3 h-3 text-[#0D03AE]" />
+                            ) : (
+                              <Home className="w-3 h-3 text-[#DC5513]" />
+                            )}
+                            {addr.addressType || "home"}
+                          </span>
+                          {addr.isDefault && (
+                            <span className="px-2.5 py-0.5 rounded-full bg-[#0D03AE] text-white text-[10px] font-bold">
+                              Default
+                            </span>
+                          )}
+                          {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openEditAddressModal(addr)}
+                            className="p-1.5 rounded-full text-neutral-500 hover:text-[#0D03AE] hover:bg-white transition-colors cursor-pointer"
+                            aria-label="Edit address"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeletingAddress(addr)}
+                            className="p-1.5 rounded-full text-neutral-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                            aria-label="Delete address"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                          {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                        {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+
+                      <p className="font-bold text-sm text-neutral-900">{addr.name}</p>
+                      <p className="text-xs text-neutral-600 mt-1 leading-relaxed">
+                        {addr.addressLine1}
+                        {addr.addressLine2 ? `, ${addr.addressLine2}` : ""}
+                      </p>
+                      <p className="text-xs text-neutral-600">
+                        {addr.city}, {addr.state} - <span className="font-semibold">{addr.pinCode}</span>
+                      </p>
+                      <p className="text-xs text-neutral-500 mt-1.5 font-medium">
+                        Phone: +91 {addr.phone}
+                      </p>
+                      {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+
+                    {!addr.isDefault && (
+                      <div className="mt-4 pt-3 border-t border-[#E7DEC8]/60">
+                        <button
+                          type="button"
+                          onClick={() => handleSetDefaultAddress(addr._id)}
+                          className="text-xs font-bold text-[#0D03AE] hover:text-[#DC5513] transition-colors cursor-pointer"
+                        >
+                          Set as Default Address
+                        </button>
+                        {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                    )}
+                    {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                ))}
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+            )}
+            {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+
+          {/* Section 4: Delete Account Danger Zone */}
           <div className="bg-[#FFFBF0]/80 rounded-3xl border border-rose-200 p-6 sm:p-8 shadow-xs">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2 text-rose-600 font-bold text-base mb-1">
                   <AlertTriangle className="w-4.5 h-4.5" />
                   <span>Delete Account</span>
-                </div>
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
                 <p className="text-xs text-neutral-600 max-w-xl leading-relaxed">
                   Permanently delete your Baha account, including saved kids sizing profiles,
                   coins balance, and past order invoices. This action cannot be undone.
                 </p>
-              </div>
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
 
               <button
                 type="button"
@@ -538,13 +7183,261 @@ export default function ProfilePage() {
               >
                 Delete My Account
               </button>
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
             </div>
           </div>
         </div>
+      )}
+    </div>
+            {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+          {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
 
         {/* Dedicated Mobile Spacer to prevent overlap with floating bottom nav */}
         <div className="h-24 lg:hidden" aria-hidden="true" />
-      </div>
+        {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
 
       {/* Add Child Modal */}
       {isAddChildOpen && (
@@ -570,16 +7463,202 @@ export default function ProfilePage() {
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-2xl bg-[#FFF8E0] text-[#DC5513] flex items-center justify-center border border-[#E7DEC8]">
                   <Baby className="w-5 h-5" />
-                </div>
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
                 <div>
                   <h3 className="font-primary text-xl text-neutral-900">
-                    Add Child Profile
+                    {editingKidId ? "Edit Child Profile" : "Add Child Profile"}
                   </h3>
                   <p className="text-xs text-neutral-500">
                     Get customized size recommendations &amp; style picks.
                   </p>
-                </div>
-              </div>
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
 
               <button
                 type="button"
@@ -588,7 +7667,69 @@ export default function ProfilePage() {
               >
                 <X className="w-4 h-4" />
               </button>
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
             </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
 
             {/* Form */}
             <form onSubmit={handleSaveChild} className="mt-5 space-y-4">
@@ -613,7 +7754,69 @@ export default function ProfilePage() {
                       </span>
                     </>
                   )}
-                </div>
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -624,7 +7827,69 @@ export default function ProfilePage() {
                 <span className="text-[11px] text-neutral-400 mt-1">
                   Upload baby photo (optional)
                 </span>
-              </div>
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
 
               {/* Name Input */}
               <div>
@@ -639,7 +7904,69 @@ export default function ProfilePage() {
                   onChange={(e) => setNewChildName(e.target.value)}
                   className="w-full bg-[#FFFBF0] border border-[#E7DEC8] rounded-2xl px-4 py-2.5 text-sm text-neutral-900 placeholder:text-neutral-400 outline-none focus:border-[#0D03AE] focus:bg-white focus:ring-2 focus:ring-[#0D03AE]/15 transition-all"
                 />
-              </div>
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
 
               {/* Age / Birthday */}
               <div className="grid grid-cols-2 gap-3">
@@ -655,7 +7982,69 @@ export default function ProfilePage() {
                     onChange={(e) => setNewChildAge(e.target.value)}
                     className="w-full bg-[#FFFBF0] border border-[#E7DEC8] rounded-2xl px-4 py-2.5 text-sm text-neutral-900 placeholder:text-neutral-400 outline-none focus:border-[#0D03AE] focus:bg-white focus:ring-2 focus:ring-[#0D03AE]/15 transition-all"
                   />
-                </div>
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
 
                 <div>
                   <label className="block text-xs font-bold text-neutral-700 uppercase tracking-wide mb-1.5">
@@ -674,8 +8063,132 @@ export default function ProfilePage() {
                     <option value="2-3Y">2-3 Years</option>
                     <option value="3-4Y">3-4 Years</option>
                   </select>
-                </div>
-              </div>
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
 
               {/* Gender & Relation */}
               <div className="grid grid-cols-2 gap-3">
@@ -698,8 +8211,132 @@ export default function ProfilePage() {
                         {g}
                       </button>
                     ))}
-                  </div>
-                </div>
+                    {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
 
                 <div>
                   <label className="block text-xs font-bold text-neutral-700 uppercase tracking-wide mb-1.5">
@@ -716,8 +8353,132 @@ export default function ProfilePage() {
                     <option value="Nephew">Nephew</option>
                     <option value="Grandchild">Grandchild</option>
                   </select>
-                </div>
-              </div>
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
 
               {/* Actions */}
               <div className="pt-4 flex items-center justify-end gap-3 border-t border-[#E7DEC8]">
@@ -732,12 +8493,207 @@ export default function ProfilePage() {
                   type="submit"
                   className="px-6 py-2.5 rounded-full bg-[#0D03AE] text-white hover:bg-[#DC5513] text-xs font-bold transition-colors cursor-pointer shadow-xs"
                 >
-                  Save Child Profile
+                  {kidSaving ? (
+                    <span className="inline-flex items-center justify-center gap-1.5">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Saving...</span>
+                    </span>
+                  ) : editingKidId ? (
+                    "Update Child Profile"
+                  ) : (
+                    "Save Child Profile"
+                  )}
                 </button>
-              </div>
-            </form>
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
           </div>
         </div>
+      )}
+    </div>
+            </form>
+            {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+          {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
       )}
 
       {/* Delete Account Confirmation Modal */}
@@ -761,7 +8717,69 @@ export default function ProfilePage() {
           >
             <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
               <AlertTriangle className="w-6 h-6" />
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
             </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
 
             <h3 className="font-primary text-2xl text-neutral-900 text-center">
               Delete Your Account?
@@ -782,7 +8800,69 @@ export default function ProfilePage() {
                 placeholder="DELETE"
                 className="w-full bg-[#FFFBF0] border border-rose-300 rounded-2xl px-4 py-2 text-center text-sm font-bold text-rose-600 placeholder:text-neutral-400 outline-none focus:ring-2 focus:ring-rose-500/20"
               />
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
             </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
 
             <div className="mt-6 flex items-center gap-3">
               <button
@@ -799,6 +8879,1624 @@ export default function ProfilePage() {
                 className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold transition-colors cursor-pointer shadow-xs"
               >
                 Confirm Delete
+              </button>
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+            {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+          {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+      )}
+
+      {/* Add / Edit Address Modal */}
+      {isAddressModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-[#FFFBF0] border border-[#E7DEC8] rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setIsAddressModalOpen(false)}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <h3 className="font-primary text-2xl text-neutral-900 mb-1">
+              {editingAddressId ? "Edit Address" : "Add New Address"}
+            </h3>
+            <p className="text-xs text-neutral-500 mb-6">
+              Save your delivery details for faster checkout.
+            </p>
+
+            <form onSubmit={handleSaveAddress} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-neutral-700 uppercase tracking-wide mb-1.5">
+                  Address Type
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(["home", "office", "other"] as const).map((type) => (
+                    <button
+                      key={type}
+                      type="button"
+                      onClick={() => setAddressType(type)}
+                      className={`py-2 rounded-xl text-xs font-bold capitalize border transition-all cursor-pointer ${
+                        addressType === type
+                          ? "bg-[#0D03AE] text-white border-[#0D03AE]"
+                          : "bg-[#FAF8E8] text-neutral-700 border-[#E7DEC8] hover:border-[#0D03AE]/40"
+                      }`}
+                    >
+                      {type}
+                    </button>
+                  ))}
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-neutral-700 uppercase tracking-wide mb-1.5">
+                    Full Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={addrName}
+                    onChange={(e) => setAddrName(e.target.value)}
+                    placeholder="Recipient name"
+                    className="w-full bg-[#FAF8E8] border border-[#E7DEC8] rounded-2xl px-4 py-2.5 text-sm text-neutral-900 outline-none focus:border-[#0D03AE]"
+                  />
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                <div>
+                  <label className="block text-xs font-bold text-neutral-700 uppercase tracking-wide mb-1.5">
+                    Phone Number
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    maxLength={10}
+                    value={addrPhone}
+                    onChange={(e) => setAddrPhone(e.target.value.replace(/\D/g, ""))}
+                    placeholder="10-digit mobile"
+                    className="w-full bg-[#FAF8E8] border border-[#E7DEC8] rounded-2xl px-4 py-2.5 text-sm text-neutral-900 outline-none focus:border-[#0D03AE]"
+                  />
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+
+              <div>
+                <label className="block text-xs font-bold text-neutral-700 uppercase tracking-wide mb-1.5">
+                  Address Line 1
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={addressLine1}
+                  onChange={(e) => setAddressLine1(e.target.value)}
+                  placeholder="House / Flat No., Building, Street"
+                  className="w-full bg-[#FAF8E8] border border-[#E7DEC8] rounded-2xl px-4 py-2.5 text-sm text-neutral-900 outline-none focus:border-[#0D03AE]"
+                />
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+
+              <div>
+                <label className="block text-xs font-bold text-neutral-700 uppercase tracking-wide mb-1.5">
+                  Address Line 2 (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={addressLine2}
+                  onChange={(e) => setAddressLine2(e.target.value)}
+                  placeholder="Landmark, Area"
+                  className="w-full bg-[#FAF8E8] border border-[#E7DEC8] rounded-2xl px-4 py-2.5 text-sm text-neutral-900 outline-none focus:border-[#0D03AE]"
+                />
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-neutral-700 uppercase tracking-wide mb-1.5">
+                    City
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    placeholder="City"
+                    className="w-full bg-[#FAF8E8] border border-[#E7DEC8] rounded-2xl px-4 py-2.5 text-sm text-neutral-900 outline-none focus:border-[#0D03AE]"
+                  />
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                <div>
+                  <label className="block text-xs font-bold text-neutral-700 uppercase tracking-wide mb-1.5">
+                    State
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={stateName}
+                    onChange={(e) => setStateName(e.target.value)}
+                    placeholder="State"
+                    className="w-full bg-[#FAF8E8] border border-[#E7DEC8] rounded-2xl px-4 py-2.5 text-sm text-neutral-900 outline-none focus:border-[#0D03AE]"
+                  />
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                <div>
+                  <label className="block text-xs font-bold text-neutral-700 uppercase tracking-wide mb-1.5">
+                    PIN Code
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={6}
+                    value={pinCode}
+                    onChange={(e) => setPinCode(e.target.value.replace(/\D/g, ""))}
+                    placeholder="6-digit PIN"
+                    className="w-full bg-[#FAF8E8] border border-[#E7DEC8] rounded-2xl px-4 py-2.5 text-sm text-neutral-900 outline-none focus:border-[#0D03AE]"
+                  />
+                  {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+
+              <label className="flex items-center gap-2.5 pt-1 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={isDefaultAddr}
+                  onChange={(e) => setIsDefaultAddr(e.target.checked)}
+                  className="w-4 h-4 rounded accent-[#0D03AE]"
+                />
+                <span className="text-xs font-semibold text-neutral-700">
+                  Set as my default delivery address
+                </span>
+              </label>
+
+              <div className="flex items-center gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAddressModalOpen(false)}
+                  className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={addressSaving}
+                  className="w-1/2 py-2.5 rounded-full bg-[#0D03AE] hover:bg-[#DC5513] disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+                >
+                  {addressSaving ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Saving...</span>
+                    </>
+                  ) : (
+                    <span>{editingAddressId ? "Update Address" : "Save Address"}</span>
+                  )}
+                </button>
+                {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+            </form>
+            {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+          {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+      )}
+
+      {/* Delete Address Confirmation Modal */}
+      {deletingAddress && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingAddress(null)}
+              disabled={addressDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Address?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingAddress.name}</strong>&apos;s{" "}
+              <span className="capitalize">{deletingAddress.addressType || "home"}</span> address
+              ({deletingAddress.city}, {deletingAddress.pinCode})?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={addressDeleting}
+                onClick={() => setDeletingAddress(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={addressDeleting}
+                onClick={handleConfirmDeleteAddress}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {addressDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Address</span>
+                )}
+              </button>
+              {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+            {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+          {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+      )}
+      {/* Delete Kid Confirmation Modal */}
+      {deletingKid && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingKid(null)}
+              disabled={kidDeleting}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Delete Child Profile?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingKid.name}</strong>&apos;s sizing
+              profile?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={() => setDeletingKid(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={kidDeleting}
+                onClick={handleConfirmDeleteKid}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {kidDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Delete Profile</span>
+                )}
               </button>
             </div>
           </div>

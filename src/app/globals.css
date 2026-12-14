@@ -122,3 +122,23 @@ input:-webkit-autofill:active {
   background-size: 200% 100%;
   animation: baha-shimmer 1.6s infinite linear;
 }
+
+.coupons-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(13, 3, 174, 0.45) rgba(231, 222, 200, 0.6);
+}
+.coupons-scrollbar::-webkit-scrollbar {
+  height: 6px;
+  display: block;
+}
+.coupons-scrollbar::-webkit-scrollbar-track {
+  background: rgba(231, 222, 200, 0.6);
+  border-radius: 9999px;
+}
+.coupons-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(13, 3, 174, 0.45);
+  border-radius: 9999px;
+}
+.coupons-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(13, 3, 174, 0.75);
+}

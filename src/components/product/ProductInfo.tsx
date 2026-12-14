@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { useDispatch, useSelector } from "react-redux";
 import type { AppDispatch, RootState } from "@/store/store";
 import { addToCart, incrementCartItem, decrementCartItem, STATUS as CART_STATUS } from "@/store/cartSlice";
+import { setLoginModalOpen } from "@/store/authSlice";
+import { localService } from "@/shared/_session/local";
 import { Loader2 } from "lucide-react";
 import {
   Star,
@@ -40,7 +42,9 @@ export function ProductInfo({ product }: ProductInfoProps) {
   const router = useRouter();
   const dispatch = useDispatch<AppDispatch>();
   const { cart, status: cartStatus, updatingItem } = useSelector((state: RootState) => state.cart);
+  const { isAuthenticated } = useSelector((state: RootState) => state.auth);
   const isAdding = cartStatus === CART_STATUS.LOADING;
+  const checkIsLoggedIn = () => isAuthenticated && Boolean(localService.get("token"));
 
   const selectedSizeLabel =
     typeof selectedSize === "object"
@@ -70,6 +74,10 @@ export function ProductInfo({ product }: ProductInfoProps) {
   const handleDecreaseQuantity = () => {
     if (quantity <= 1) {
       if (isInCart) {
+        if (!checkIsLoggedIn()) {
+          dispatch(setLoginModalOpen(true));
+          return;
+        }
         dispatch(
           decrementCartItem({
             productId: String(product.id),
@@ -83,6 +91,10 @@ export function ProductInfo({ product }: ProductInfoProps) {
     const nextQty = quantity - 1;
     setQuantity(nextQty);
     if (isInCart) {
+      if (!checkIsLoggedIn()) {
+        dispatch(setLoginModalOpen(true));
+        return;
+      }
       dispatch(
         decrementCartItem({
           productId: String(product.id),
@@ -94,15 +106,21 @@ export function ProductInfo({ product }: ProductInfoProps) {
   };
 
   const handleIncreaseQuantity = () => {
+    if (isInCart && !checkIsLoggedIn()) {
+      dispatch(setLoginModalOpen(true));
+      return;
+    }
     const nextQty = quantity + 1;
     setQuantity(nextQty);
-    dispatch(
-      incrementCartItem({
-        productId: String(product.id),
-        variant: selectedSizeLabel,
-        currentQuantity: quantity,
-      })
-    );
+    if (isInCart) {
+      dispatch(
+        incrementCartItem({
+          productId: String(product.id),
+          variant: selectedSizeLabel,
+          currentQuantity: quantity,
+        })
+      );
+    }
   };
 
   const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
@@ -110,6 +128,10 @@ export function ProductInfo({ product }: ProductInfoProps) {
   const [openAccordion, setOpenAccordion] = useState<string | null>("features");
 
   const handleAddToCart = async () => {
+    if (!checkIsLoggedIn()) {
+      dispatch(setLoginModalOpen(true));
+      return;
+    }
     if (product.sizes.length > 0 && !selectedSize) {
       alert("Please select a size first");
       return;
@@ -358,7 +380,7 @@ export function ProductInfo({ product }: ProductInfoProps) {
           type="button"
           disabled={isAdding}
           onClick={handleAddToCart}
-          className={`w-full sm:flex-1 h-[52px] min-h-[52px] px-6 rounded-2xl font-semibold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md shrink-0 disabled:opacity-70 disabled:cursor-not-allowed ${addedToCart
+          className={`w-full sm:flex-1 h-[52px] min-h-[52px] px-6 rounded-2xl font-semibold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md shrink-0 disabled:opacity-70 disabled:cursor-not-allowed ${addedToCart || isInCart
             ? "bg-emerald-600 text-white"
             : "bg-[#DC5513] hover:bg-[#c2460c] active:scale-98 text-white"
             }`}
@@ -367,7 +389,7 @@ export function ProductInfo({ product }: ProductInfoProps) {
             <>
               <Loader2 className="w-5 h-5 animate-spin" /> Adding...
             </>
-          ) : addedToCart ? (
+          ) : addedToCart || isInCart ? (
             <>
               <Check className="w-5 h-5" /> Added to Bag!
             </>

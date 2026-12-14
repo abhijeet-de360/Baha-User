@@ -17,6 +17,10 @@ const sizeUrl = rootUrl + "/size";
 const reelUrl = rootUrl + "/reel";
 const userUrl = rootUrl + "/user";
 const cartUrl = rootUrl + "/cart";
+const addressUrl = rootUrl + "/address";
+const kidsProfileUrl = rootUrl + "/kidsProfile";
+const wishlistUrl = rootUrl + "/wishlist";
+const couponUrl = rootUrl + "/coupon";
 
 async function getAllSettings() {
   return await axios.get(settingsUrl + "/user");
@@ -177,6 +181,106 @@ async function decrementCartItem(data: { productId: string; variant?: string }) 
   });
 }
 
+import type { AddressPayload } from "@/store/addressSlice";
+
+async function getAddresses() {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  return await axios.get(`${addressUrl}/`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+async function createAddress(data: AddressPayload) {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  return await axios.post(`${addressUrl}/create`, data, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+async function updateAddress(id: string, data: Partial<AddressPayload>) {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  return await axios.put(`${addressUrl}/${id}`, data, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+async function deleteAddress(id: string) {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  return await axios.delete(`${addressUrl}/${id}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+async function getKidProfiles() {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  return await axios.get(`${kidsProfileUrl}/list`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+async function createKidProfile(formData: FormData) {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  return await axios.post(`${kidsProfileUrl}/create`, formData, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+async function updateKidProfile(id: string, formData: FormData) {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  return await axios.put(`${kidsProfileUrl}/update/${id}`, formData, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+async function deleteKidProfile(id: string) {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  return await axios.delete(`${kidsProfileUrl}/delete/${id}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+async function getWishlist() {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  return await axios.get(`${wishlistUrl}/`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+async function toggleWishlist(productId: string) {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  return await axios.post(
+    `${wishlistUrl}/toggle`,
+    { productId },
+    {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }
+  );
+}
+
+async function removeFromWishlist(productId: string) {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  return await axios.delete(`${wishlistUrl}/remove/${productId}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+async function getAllCoupons() {
+  return await axios.get(`${couponUrl}/list`, {
+    params: { status: "active", limit: 50, offset: 0 },
+  });
+}
+
 export const service = {
   getAllSettings,
   getAllBlogs,
@@ -203,4 +307,16 @@ export const service = {
   removeFromCart,
   incrementCartItem,
   decrementCartItem,
+  getAddresses,
+  createAddress,
+  updateAddress,
+  deleteAddress,
+  getKidProfiles,
+  createKidProfile,
+  updateKidProfile,
+  deleteKidProfile,
+  getWishlist,
+  toggleWishlist,
+  removeFromWishlist,
+  getAllCoupons,
 };

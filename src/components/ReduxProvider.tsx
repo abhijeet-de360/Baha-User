@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useEffect } from "react";
-import { Provider } from "react-redux";
-import { store } from "@/store/store";
+import { Provider, useDispatch, useSelector } from "react-redux";
+import { store, type AppDispatch, type RootState } from "@/store/store";
 import { getSettings } from "@/store/settingsSlice";
 import { getUserBanners } from "@/store/bannerSlice";
 import { getUserCategories } from "@/store/categorySlice";
@@ -10,11 +10,17 @@ import { getUserHomePageBuilder } from "@/store/homePageBuilderSlice";
 import { getUserTestimonials } from "@/store/testimonialSlice";
 import { getUserColors } from "@/store/colorSlice";
 import { getUserSizes } from "@/store/sizeSlice";
-import { getMyProfile } from "@/store/authSlice";
+import { getMyProfile, logout, setLoginModalOpen } from "@/store/authSlice";
 import { getCart } from "@/store/cartSlice";
+import { getWishlist } from "@/store/wishlistSlice";
+import { getAllCoupons } from "@/store/couponSlice";
 import { localService } from "@/shared/_session/local";
+import { LoginModal } from "@/components/auth/LoginModal";
 
 function AppInitializer({ children }: { children: React.ReactNode }) {
+  const dispatch = useDispatch<AppDispatch>();
+  const loginModalOpen = useSelector((state: RootState) => state.auth.loginModalOpen);
+
   useEffect(() => {
     store.dispatch(getSettings());
     store.dispatch(getUserBanners());
@@ -24,12 +30,30 @@ function AppInitializer({ children }: { children: React.ReactNode }) {
     if (typeof window !== "undefined" && localService.get("token")) {
       store.dispatch(getMyProfile());
       store.dispatch(getCart());
+      store.dispatch(getWishlist());
     }
     store.dispatch(getUserColors());
     store.dispatch(getUserSizes());
-  }, []);
+    store.dispatch(getAllCoupons());
 
-  return <>{children}</>;
+    const handleUnauthorized = () => {
+      dispatch(logout());
+      dispatch(setLoginModalOpen(true));
+    };
+
+    window.addEventListener("baha:unauthorized", handleUnauthorized);
+    return () => window.removeEventListener("baha:unauthorized", handleUnauthorized);
+  }, [dispatch]);
+
+  return (
+    <>
+      {children}
+      <LoginModal
+        isOpen={loginModalOpen}
+        onClose={() => dispatch(setLoginModalOpen(false))}
+      />
+    </>
+  );
 }
 
 export function ReduxProvider({ children }: { children: React.ReactNode }) {

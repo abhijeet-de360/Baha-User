@@ -11,7 +11,7 @@ export const errorHandler = async (res: any) => {
     // sessionService.clearAll();
     localService.clearAll();
     if (typeof window !== "undefined") {
-      window.location.href = "/login";
+      window.dispatchEvent(new CustomEvent("baha:unauthorized"));
     }
   }
 

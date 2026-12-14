@@ -189,6 +189,7 @@ export default function ProductDetailPage() {
           {/* Left Column: Multi-Image Gallery, Reel Video & Virtual Try-On */}
           <div className="lg:col-span-6 xl:col-span-6 lg:sticky lg:top-32 xl:top-36 space-y-4">
             <ProductGallery
+              productId={product.id}
               images={product.images}
               video={product.video}
               name={product.name}

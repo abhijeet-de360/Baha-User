@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import type { AppDispatch, RootState } from "@/store/store";
 import {
@@ -9,6 +9,8 @@ import {
   removeFromCart,
   STATUS,
 } from "@/store/cartSlice";
+import { type UserCoupon } from "@/store/couponSlice";
+import { toast } from "sonner";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -23,7 +25,12 @@ import {
   Tag,
   ArrowRight,
   CheckCircle2,
+  X,
+  Loader2,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
+import { useScrollLock } from "@/lib/scroll-lock";
 
 export interface CartItem {
   id: string;
@@ -40,6 +47,7 @@ export interface CartItem {
 export default function CartPage() {
   const dispatch = useDispatch<AppDispatch>();
   const { cart, status, updatingItem } = useSelector((state: RootState) => state.cart);
+  const { coupons } = useSelector((state: RootState) => state.coupon);
 
   const items: CartItem[] = (cart?.items || []).map((item: any) => {
     const p = item?.product || {};
@@ -83,9 +91,22 @@ export default function CartPage() {
     }
   };
 
-  const removeItem = (id: string) => {
-    const [productId, variant] = id.split("__");
-    dispatch(removeFromCart({ productId, variant }));
+  const [deletingCartItem, setDeletingCartItem] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  const [removingItem, setRemovingItem] = useState(false);
+  const couponsScrollRef = useRef<HTMLDivElement>(null);
+
+  useScrollLock(Boolean(deletingCartItem));
+
+  const handleConfirmRemove = async () => {
+    if (!deletingCartItem || removingItem) return;
+    setRemovingItem(true);
+    const [productId, variant] = deletingCartItem.id.split("__");
+    await dispatch(removeFromCart({ productId, variant }));
+    setRemovingItem(false);
+    setDeletingCartItem(null);
   };
 
   if ((status === STATUS.LOADING || status === STATUS.IDLE) && !cart) {
@@ -134,14 +155,38 @@ export default function CartPage() {
   const shippingFee = subtotal >= freeShippingThreshold || subtotal === 0 ? 0 : 79;
   const grandTotal = Math.max(0, subtotal - promoDiscount + shippingFee);
 
+  const applyCouponByCode = (rawCode: string) => {
+    const normalized = rawCode.trim().toUpperCase();
+    const matched = coupons.find((c) => c.code.toUpperCase() === normalized);
+    if (!matched) {
+      toast.error("Invalid or expired coupon code");
+      return;
+    }
+    if (matched.minOrderSpend > 0 && subtotal < matched.minOrderSpend) {
+      toast.error(`Minimum order of ₹${matched.minOrderSpend} required for ${matched.code}`);
+      return;
+    }
+    let discount = 0;
+    if (matched.discountType === "percentage") {
+      discount = Math.round((subtotal * matched.discountValue) / 100);
+      if (matched.maxCapDiscount && matched.maxCapDiscount > 0) {
+        discount = Math.min(discount, matched.maxCapDiscount);
+      }
+    } else if (matched.discountType === "fixed") {
+      discount = matched.discountValue;
+    } else if (matched.discountType === "free-shipping") {
+      discount = shippingFee;
+    }
+    setPromoCode(matched.code);
+    setPromoApplied(true);
+    setPromoDiscount(discount);
+    toast.success(`Coupon '${matched.code}' applied (-₹${discount})`);
+  };
+
   const handleApplyPromo = (e: React.FormEvent) => {
     e.preventDefault();
-    if (promoCode.trim().toUpperCase() === "BAHA50" || promoCode.trim().toUpperCase() === "FIRST100") {
-      setPromoApplied(true);
-      setPromoDiscount(100);
-    } else {
-      alert("Invalid coupon code. Try 'BAHA50' or 'FIRST100'");
-    }
+    if (!promoCode.trim()) return;
+    applyCouponByCode(promoCode);
   };
 
   return (
@@ -295,7 +340,9 @@ export default function CartPage() {
 
                       <button
                         type="button"
-                        onClick={() => removeItem(item.id)}
+                        onClick={() =>
+                          setDeletingCartItem({ id: item.id, name: item.name })
+                        }
                         className="p-2 rounded-full hover:bg-rose-50 text-neutral-400 hover:text-rose-600 transition-colors cursor-pointer"
                         aria-label="Remove item"
                       >
@@ -332,9 +379,136 @@ export default function CartPage() {
                   </button>
                 </form>
                 {promoApplied && (
-                  <p className="text-xs font-semibold text-emerald-700 mt-2 flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Code &apos;{promoCode.toUpperCase()}&apos; applied (-₹100)
-                  </p>
+                  <div className="flex items-center justify-between text-xs font-semibold text-emerald-700 mt-2">
+                    <span className="flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Code &apos;{promoCode.toUpperCase()}&apos; applied (-₹{promoDiscount})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPromoApplied(false);
+                        setPromoDiscount(0);
+                        setPromoCode("");
+                      }}
+                      className="text-rose-600 hover:underline cursor-pointer"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                )}
+
+                {/* Available Coupons List */}
+                {coupons.length > 0 && (
+                  <div className="pt-3 border-t border-[#E7DEC8]/70 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-[#786C65]">
+                        Available Coupons ({coupons.length})
+                      </p>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            couponsScrollRef.current?.scrollBy({ left: -250, behavior: "smooth" })
+                          }
+                          aria-label="Scroll coupons left"
+                          className="w-6 h-6 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-[#0D03AE] hover:border-[#0D03AE]/40 transition-colors cursor-pointer"
+                        >
+                          <ChevronLeft className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            couponsScrollRef.current?.scrollBy({ left: 250, behavior: "smooth" })
+                          }
+                          aria-label="Scroll coupons right"
+                          className="w-6 h-6 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-[#0D03AE] hover:border-[#0D03AE]/40 transition-colors cursor-pointer"
+                        >
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    <div
+                      ref={couponsScrollRef}
+                      data-lenis-prevent="true"
+                      className="coupons-scrollbar flex gap-3 overflow-x-auto pb-2.5 snap-x snap-mandatory"
+                    >
+                      {[...coupons]
+                        .sort((a, b) => {
+                          const aEligible = !a.minOrderSpend || subtotal >= a.minOrderSpend ? 1 : 0;
+                          const bEligible = !b.minOrderSpend || subtotal >= b.minOrderSpend ? 1 : 0;
+                          return bEligible - aEligible;
+                        })
+                        .map((coupon: UserCoupon) => {
+                        const isApplied =
+                          promoApplied &&
+                          promoCode.toUpperCase() === coupon.code.toUpperCase();
+                        const meetsMinSpend =
+                          !coupon.minOrderSpend || subtotal >= coupon.minOrderSpend;
+                        const isEligible = meetsMinSpend;
+                        const offerText =
+                          coupon.discountType === "percentage"
+                            ? `${coupon.discountValue}% OFF${
+                                coupon.maxCapDiscount
+                                  ? ` (up to ₹${coupon.maxCapDiscount})`
+                                  : ""
+                              }`
+                            : coupon.discountType === "free-shipping"
+                            ? "FREE SHIPPING"
+                            : `₹${coupon.discountValue} OFF`;
+
+                        return (
+                          <div
+                            key={coupon._id}
+                            className={`min-w-[235px] max-w-[235px] shrink-0 snap-start p-3.5 rounded-2xl border transition-all flex flex-col justify-between gap-3 ${
+                              isApplied
+                                ? "bg-emerald-50/70 border-emerald-300"
+                                : !isEligible
+                                ? "bg-[#FAF8E8]/60 border-[#E7DEC8]/70 opacity-65"
+                                : "bg-[#FAF8E8] border-[#E7DEC8]"
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="px-2 py-0.5 rounded-md bg-white border border-dashed border-[#DC5513]/60 text-[11px] font-bold text-[#DC5513] tracking-wider">
+                                  {coupon.code}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={isApplied || !isEligible}
+                                  onClick={() => applyCouponByCode(coupon.code)}
+                                  className={`px-3 py-1 rounded-xl text-[11px] font-bold shrink-0 transition-colors ${
+                                    isApplied
+                                      ? "bg-emerald-600 text-white cursor-default"
+                                      : !isEligible
+                                      ? "bg-neutral-300 text-neutral-500 cursor-not-allowed"
+                                      : "bg-[#0D03AE] text-white hover:bg-[#DC5513] cursor-pointer"
+                                  }`}
+                                >
+                                  {isApplied ? "Applied" : "Apply"}
+                                </button>
+                              </div>
+                              <p className="text-xs font-bold text-neutral-900 mt-2">
+                                {offerText}
+                              </p>
+                              {coupon.description && (
+                                <p className="text-[11px] text-[#786C65] mt-1 line-clamp-2 leading-snug">
+                                  {coupon.description}
+                                </p>
+                              )}
+                            </div>
+
+                            {coupon.minOrderSpend > 0 && (
+                              <p className="text-[10px] text-neutral-500 pt-2 border-t border-[#E7DEC8]/60">
+                                Min. spend ₹{coupon.minOrderSpend}
+                                {!meetsMinSpend &&
+                                  ` • Add ₹${coupon.minOrderSpend - subtotal} more`}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
                 )}
               </div>
 
@@ -401,6 +575,69 @@ export default function CartPage() {
         {/* Dedicated Mobile Spacer to prevent overlap with floating bottom nav */}
         <div className="h-24 lg:hidden" aria-hidden="true" />
       </div>
+
+      {/* Remove Cart Item Confirmation Modal */}
+      {deletingCartItem && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            data-lenis-prevent="true"
+            className="w-full max-w-md bg-[#FFFBF0] border border-rose-200 rounded-3xl p-6 sm:p-8 shadow-2xl relative animate-in zoom-in-95 duration-200"
+          >
+            <button
+              type="button"
+              onClick={() => setDeletingCartItem(null)}
+              disabled={removingItem}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-neutral-900 cursor-pointer disabled:opacity-50"
+              aria-label="Close modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="font-primary text-2xl text-neutral-900 text-center">
+              Remove from Bag?
+            </h3>
+            <p className="text-xs text-neutral-600 text-center mt-2 leading-relaxed">
+              Are you sure you want to remove{" "}
+              <strong className="text-neutral-900">{deletingCartItem.name}</strong> from your
+              shopping bag?
+            </p>
+
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={removingItem}
+                onClick={() => setDeletingCartItem(null)}
+                className="w-1/2 py-2.5 rounded-full border border-[#E7DEC8] bg-[#FAF8E8] text-xs font-bold text-neutral-700 hover:bg-[#FFFBF0] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={removingItem}
+                onClick={handleConfirmRemove}
+                className="w-1/2 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+              >
+                {removingItem ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Removing...</span>
+                  </>
+                ) : (
+                  <span>Remove</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

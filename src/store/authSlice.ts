@@ -25,12 +25,14 @@ export interface AuthState {
   user: AuthUser | null;
   isAuthenticated: boolean;
   status: AuthStatus;
+  loginModalOpen: boolean;
 }
 
 const initialState: AuthState = {
   user: null,
   isAuthenticated: !!localService.get("token"),
   status: STATUS.IDLE,
+  loginModalOpen: false,
 };
 
 const authSlice = createSlice({
@@ -39,6 +41,9 @@ const authSlice = createSlice({
   reducers: {
     setStatus: (state, action: PayloadAction<AuthStatus>) => {
       state.status = action.payload;
+    },
+    setLoginModalOpen: (state, action: PayloadAction<boolean>) => {
+      state.loginModalOpen = action.payload;
     },
     setUser: (state, action: PayloadAction<any>) => {
       if (action.payload?.token && typeof window !== "undefined") {
@@ -57,7 +62,7 @@ const authSlice = createSlice({
   },
 });
 
-export const { setStatus, setUser, logout } = authSlice.actions;
+export const { setStatus, setLoginModalOpen, setUser, logout } = authSlice.actions;
 
 export function getMyProfile() {
   return async function getMyProfileThunk(dispatch: AppDispatch) {

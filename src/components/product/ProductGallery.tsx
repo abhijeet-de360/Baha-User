@@ -2,9 +2,15 @@
 
 import React, { useState, useRef } from "react";
 import Image from "next/image";
-import { Play, Pause, Volume2, VolumeX, Heart, Sparkles, ZoomIn } from "lucide-react";
+import { useDispatch, useSelector } from "react-redux";
+import { Play, Pause, Volume2, VolumeX, Heart, Sparkles, ZoomIn, Loader2 } from "lucide-react";
+import type { AppDispatch, RootState } from "@/store/store";
+import { toggleWishlist } from "@/store/wishlistSlice";
+import { setLoginModalOpen } from "@/store/authSlice";
+import { localService } from "@/shared/_session/local";
 
 interface ProductGalleryProps {
+  productId?: string;
   images: string[];
   video?: string;
   name: string;
@@ -13,18 +19,40 @@ interface ProductGalleryProps {
 }
 
 export function ProductGallery({
+  productId,
   images,
   video,
   name,
   badge = "Bestseller",
   discount = "50% OFF",
 }: ProductGalleryProps) {
+  const dispatch = useDispatch<AppDispatch>();
+  const { isAuthenticated } = useSelector((state: RootState) => state.auth);
+  const { items: wishlistItems, togglingId } = useSelector(
+    (state: RootState) => state.wishlist
+  );
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [showVideo, setShowVideo] = useState(false);
   const [isPlaying, setIsPlaying] = useState(true);
   const [isMuted, setIsMuted] = useState(true);
-  const [isWishlisted, setIsWishlisted] = useState(false);
   const [isZoomed, setIsZoomed] = useState(false);
+
+  const isWishlisted = Boolean(
+    productId &&
+      wishlistItems.some(
+        (p: any) => String(p?._id || p) === String(productId)
+      )
+  );
+  const isTogglingWishlist = Boolean(productId && togglingId === String(productId));
+
+  const handleToggleWishlist = () => {
+    if (!isAuthenticated || !localService.get("token")) {
+      dispatch(setLoginModalOpen(true));
+      return;
+    }
+    if (!productId || isTogglingWishlist) return;
+    dispatch(toggleWishlist(String(productId)));
+  };
   const [mousePos, setMousePos] = useState({ x: 50, y: 50 });
 
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -129,19 +157,24 @@ export function ProductGallery({
         {/* Wishlist Heart Toggle */}
         <button
           type="button"
-          onClick={() => setIsWishlisted(!isWishlisted)}
+          disabled={isTogglingWishlist}
+          onClick={handleToggleWishlist}
           aria-label={isWishlisted ? "Remove from wishlist" : "Add to wishlist"}
-          className={`absolute top-3.5 right-3.5 sm:top-4 sm:right-4 z-20 w-10 h-10 sm:w-11 sm:h-11 rounded-full backdrop-blur-md flex items-center justify-center transition-all cursor-pointer shadow-sm hover:scale-110 active:scale-95 ${
+          className={`absolute top-3.5 right-3.5 sm:top-4 sm:right-4 z-20 w-10 h-10 sm:w-11 sm:h-11 rounded-full backdrop-blur-md flex items-center justify-center transition-all cursor-pointer shadow-sm hover:scale-110 active:scale-95 disabled:opacity-70 ${
             isWishlisted
               ? "bg-[#DC5513] text-white"
               : "bg-white/85 text-neutral-700 hover:text-[#DC5513] hover:bg-white"
           }`}
         >
-          <Heart
-            className={`w-5 h-5 transition-transform ${
-              isWishlisted ? "fill-white stroke-none scale-110" : ""
-            }`}
-          />
+          {isTogglingWishlist ? (
+            <Loader2 className="w-5 h-5 animate-spin" />
+          ) : (
+            <Heart
+              className={`w-5 h-5 transition-transform ${
+                isWishlisted ? "fill-white stroke-none scale-110" : ""
+              }`}
+            />
+          )}
         </button>
 
         {/* Zoom Hint Icon on Desktop */}

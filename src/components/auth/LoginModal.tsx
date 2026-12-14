@@ -9,6 +9,8 @@ import { useScrollLock } from "@/lib/scroll-lock";
 import { useDispatch, useSelector } from "react-redux";
 import type { AppDispatch, RootState } from "@/store/store";
 import { sendOtp, verifyOtp, STATUS } from "@/store/authSlice";
+import { getCart } from "@/store/cartSlice";
+import { getWishlist } from "@/store/wishlistSlice";
 
 interface LoginModalProps {
   isOpen: boolean;
@@ -96,6 +98,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onClose }) => {
     }
     const result = await dispatch(verifyOtp(phone.trim(), enteredOtp));
     if (result?.ok) {
+      dispatch(getCart());
+      dispatch(getWishlist());
       onClose();
       if (!result?.user?.name?.trim()) {
         router.push("/profile");
