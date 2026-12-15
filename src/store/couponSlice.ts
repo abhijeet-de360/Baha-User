@@ -11,7 +11,7 @@ export const STATUS = Object.freeze({
 export interface UserCoupon {
   _id: string;
   code: string;
-  discountType: "percentage" | "fixed" | "free-shipping";
+  discountType: "percentage" | "fixed" | "freeShipping";
   discountValue: number;
   minOrderSpend: number;
   maxCapDiscount?: number;
@@ -26,11 +26,13 @@ export interface UserCoupon {
 
 interface CouponState {
   coupons: UserCoupon[];
+  appliedCoupon: UserCoupon | null;
   status: string;
 }
 
 const initialState: CouponState = {
   coupons: [],
+  appliedCoupon: null,
   status: STATUS.IDLE,
 };
 
@@ -44,10 +46,13 @@ const couponSlice = createSlice({
     setCoupons: (state, action: PayloadAction<UserCoupon[]>) => {
       state.coupons = action.payload;
     },
+    setAppliedCoupon: (state, action: PayloadAction<UserCoupon | null>) => {
+      state.appliedCoupon = action.payload;
+    },
   },
 });
 
-export const { setStatus, setCoupons } = couponSlice.actions;
+export const { setStatus, setCoupons, setAppliedCoupon } = couponSlice.actions;
 export default couponSlice.reducer;
 
 export function getAllCoupons() {

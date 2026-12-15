@@ -14,6 +14,7 @@ import { getMyProfile, logout, setLoginModalOpen } from "@/store/authSlice";
 import { getCart } from "@/store/cartSlice";
 import { getWishlist } from "@/store/wishlistSlice";
 import { getAllCoupons } from "@/store/couponSlice";
+import { getAddresses } from "@/store/addressSlice";
 import { localService } from "@/shared/_session/local";
 import { LoginModal } from "@/components/auth/LoginModal";
 
@@ -31,6 +32,7 @@ function AppInitializer({ children }: { children: React.ReactNode }) {
       store.dispatch(getMyProfile());
       store.dispatch(getCart());
       store.dispatch(getWishlist());
+      store.dispatch(getAddresses());
     }
     store.dispatch(getUserColors());
     store.dispatch(getUserSizes());

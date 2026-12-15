@@ -19,6 +19,7 @@ import addressReducer from "./addressSlice";
 import kidsProfileReducer from "./kidsProfileSlice";
 import wishlistReducer from "./wishlistSlice";
 import couponReducer from "./couponSlice";
+import orderReducer from "./orderSlice";
 
 export const store = configureStore({
   reducer: {
@@ -42,6 +43,7 @@ export const store = configureStore({
     kidsProfile: kidsProfileReducer,
     wishlist: wishlistReducer,
     coupon: couponReducer,
+    order: orderReducer,
   },
 });
 

@@ -124,21 +124,21 @@ input:-webkit-autofill:active {
 }
 
 .coupons-scrollbar {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(13, 3, 174, 0.45) rgba(231, 222, 200, 0.6);
+  scrollbar-width: thin !important;
+  scrollbar-color: rgba(120, 108, 101, 0.32) transparent !important;
 }
 .coupons-scrollbar::-webkit-scrollbar {
-  height: 6px;
-  display: block;
+  height: 4px !important;
+  display: block !important;
 }
 .coupons-scrollbar::-webkit-scrollbar-track {
-  background: rgba(231, 222, 200, 0.6);
+  background: rgba(231, 222, 200, 0.35);
   border-radius: 9999px;
 }
 .coupons-scrollbar::-webkit-scrollbar-thumb {
-  background: rgba(13, 3, 174, 0.45);
+  background: rgba(120, 108, 101, 0.32);
   border-radius: 9999px;
 }
 .coupons-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: rgba(13, 3, 174, 0.75);
+  background: rgba(13, 3, 174, 0.55);
 }

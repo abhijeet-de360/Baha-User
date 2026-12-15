@@ -9,7 +9,7 @@ import {
   removeFromCart,
   STATUS,
 } from "@/store/cartSlice";
-import { type UserCoupon } from "@/store/couponSlice";
+import { setAppliedCoupon, type UserCoupon } from "@/store/couponSlice";
 import { toast } from "sonner";
 import Image from "next/image";
 import Link from "next/link";
@@ -47,7 +47,7 @@ export interface CartItem {
 export default function CartPage() {
   const dispatch = useDispatch<AppDispatch>();
   const { cart, status, updatingItem } = useSelector((state: RootState) => state.cart);
-  const { coupons } = useSelector((state: RootState) => state.coupon);
+  const { coupons, appliedCoupon } = useSelector((state: RootState) => state.coupon);
 
   const items: CartItem[] = (cart?.items || []).map((item: any) => {
     const p = item?.product || {};
@@ -64,9 +64,8 @@ export default function CartPage() {
     };
   });
 
-  const [promoCode, setPromoCode] = useState("");
-  const [promoApplied, setPromoApplied] = useState(false);
-  const [promoDiscount, setPromoDiscount] = useState(0);
+  const [promoCode, setPromoCode] = useState(appliedCoupon?.code || "");
+  const promoApplied = Boolean(appliedCoupon);
 
   const updateQuantity = (id: string, delta: number) => {
     const found = items.find((item) => item.id === id);
@@ -142,7 +141,7 @@ export default function CartPage() {
     (acc, item) => acc + item.originalPrice * item.quantity,
     0
   );
-  const savings = originalSubtotal - subtotal + promoDiscount;
+
   const freeShippingThreshold = 499;
   const remainingForFreeShipping = Math.max(
     0,
@@ -153,7 +152,25 @@ export default function CartPage() {
     (subtotal / freeShippingThreshold) * 100
   );
   const shippingFee = subtotal >= freeShippingThreshold || subtotal === 0 ? 0 : 79;
+  const promoDiscount = (() => {
+    if (!appliedCoupon) return 0;
+    if (appliedCoupon.minOrderSpend > 0 && subtotal < appliedCoupon.minOrderSpend) return 0;
+    if (appliedCoupon.discountType === "percentage") {
+      const pctDiscount = Math.round((subtotal * appliedCoupon.discountValue) / 100);
+      return appliedCoupon.maxCapDiscount && appliedCoupon.maxCapDiscount > 0
+        ? Math.min(pctDiscount, appliedCoupon.maxCapDiscount)
+        : pctDiscount;
+    }
+    if (appliedCoupon.discountType === "fixed") {
+      return appliedCoupon.discountValue;
+    }
+    if (appliedCoupon.discountType === "freeShipping") {
+      return shippingFee;
+    }
+    return 0;
+  })();
   const grandTotal = Math.max(0, subtotal - promoDiscount + shippingFee);
+  const savings = originalSubtotal - subtotal + promoDiscount;
 
   const applyCouponByCode = (rawCode: string) => {
     const normalized = rawCode.trim().toUpperCase();
@@ -174,12 +191,11 @@ export default function CartPage() {
       }
     } else if (matched.discountType === "fixed") {
       discount = matched.discountValue;
-    } else if (matched.discountType === "free-shipping") {
+    } else if (matched.discountType === "freeShipping") {
       discount = shippingFee;
     }
     setPromoCode(matched.code);
-    setPromoApplied(true);
-    setPromoDiscount(discount);
+    dispatch(setAppliedCoupon(matched));
     toast.success(`Coupon '${matched.code}' applied (-₹${discount})`);
   };
 
@@ -381,14 +397,13 @@ export default function CartPage() {
                 {promoApplied && (
                   <div className="flex items-center justify-between text-xs font-semibold text-emerald-700 mt-2">
                     <span className="flex items-center gap-1.5">
-                      <CheckCircle2 className="w-3.5 h-3.5" /> Code &apos;{promoCode.toUpperCase()}&apos; applied (-₹{promoDiscount})
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Code &apos;{(appliedCoupon?.code || promoCode).toUpperCase()}&apos; applied (-₹{promoDiscount})
                     </span>
                     <button
                       type="button"
                       onClick={() => {
-                        setPromoApplied(false);
-                        setPromoDiscount(0);
                         setPromoCode("");
+                        dispatch(setAppliedCoupon(null));
                       }}
                       className="text-rose-600 hover:underline cursor-pointer"
                     >
@@ -441,7 +456,7 @@ export default function CartPage() {
                         .map((coupon: UserCoupon) => {
                         const isApplied =
                           promoApplied &&
-                          promoCode.toUpperCase() === coupon.code.toUpperCase();
+                          appliedCoupon?.code?.toUpperCase() === coupon.code.toUpperCase();
                         const meetsMinSpend =
                           !coupon.minOrderSpend || subtotal >= coupon.minOrderSpend;
                         const isEligible = meetsMinSpend;
@@ -452,7 +467,7 @@ export default function CartPage() {
                                   ? ` (up to ₹${coupon.maxCapDiscount})`
                                   : ""
                               }`
-                            : coupon.discountType === "free-shipping"
+                            : coupon.discountType === "freeShipping"
                             ? "FREE SHIPPING"
                             : `₹${coupon.discountValue} OFF`;
 

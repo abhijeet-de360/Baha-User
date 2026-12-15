@@ -21,6 +21,7 @@ const addressUrl = rootUrl + "/address";
 const kidsProfileUrl = rootUrl + "/kidsProfile";
 const wishlistUrl = rootUrl + "/wishlist";
 const couponUrl = rootUrl + "/coupon";
+const orderUrl = rootUrl + "/order";
 
 async function getAllSettings() {
   return await axios.get(settingsUrl + "/user");
@@ -281,6 +282,65 @@ async function getAllCoupons() {
   });
 }
 
+async function placeOrder(data: {
+  shippingAddress: {
+    addressType?: "home" | "office" | "other";
+    name: string;
+    phone: string;
+    addressLine1: string;
+    addressLine2?: string;
+    city: string;
+    state: string;
+    pinCode: string;
+  };
+  paymentMethod: "online" | "cashOnDelivery";
+  couponCode?: string;
+}) {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  return await axios.post(`${orderUrl}/create`, data, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+async function verifyOrderPayment(data: {
+  orderId: string;
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+}) {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  return await axios.post(`${orderUrl}/verify-payment`, data, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+async function getOrderById(id: string) {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  return await axios.get(`${orderUrl}/${id}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+async function getMyOrders() {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  return await axios.get(`${orderUrl}/my-orders`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+async function getOrderInvoice(id: string) {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  return await axios.get(`${orderUrl}/invoice/${id}`, {
+    responseType: "text",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
 export const service = {
   getAllSettings,
   getAllBlogs,
@@ -319,4 +379,9 @@ export const service = {
   toggleWishlist,
   removeFromWishlist,
   getAllCoupons,
+  placeOrder,
+  verifyOrderPayment,
+  getOrderById,
+  getMyOrders,
+  getOrderInvoice,
 };

@@ -18,7 +18,7 @@ export interface KidProfile {
   relation: string;
   age: string;
   size: string;
-  gender: "Girl" | "Boy";
+  gender: "girl" | "boy";
   avatar: string;
 }
 

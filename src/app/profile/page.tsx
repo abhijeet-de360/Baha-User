@@ -5,7 +5,6 @@ import { useDispatch, useSelector } from "react-redux";
 import type { AppDispatch, RootState } from "@/store/store";
 import { updateMyProfile, STATUS } from "@/store/authSlice";
 import {
-  getAddresses,
   createAddress,
   updateAddress,
   deleteAddress,
@@ -113,7 +112,7 @@ export default function ProfilePage() {
   const [kidDeleting, setKidDeleting] = useState(false);
   const [newChildName, setNewChildName] = useState("");
   const [newChildAge, setNewChildAge] = useState("");
-  const [newChildGender, setNewChildGender] = useState<"Girl" | "Boy">("Girl");
+  const [newChildGender, setNewChildGender] = useState<"girl" | "boy">("girl");
   const [newChildRelation, setNewChildRelation] = useState("Daughter");
   const [newChildSize, setNewChildSize] = useState("6-12M");
   const [newChildImage, setNewChildImage] = useState<string | null>(null);
@@ -155,7 +154,6 @@ export default function ProfilePage() {
 
   useEffect(() => {
     if (isAuthenticated) {
-      dispatch(getAddresses());
       dispatch(getKidProfiles());
     }
   }, [dispatch, isAuthenticated]);
@@ -269,7 +267,7 @@ export default function ProfilePage() {
     setEditingKidId(null);
     setNewChildName("");
     setNewChildAge("");
-    setNewChildGender("Girl");
+    setNewChildGender("girl");
     setNewChildRelation("Daughter");
     setNewChildSize("6-12M");
     setNewChildImage(null);
@@ -281,7 +279,7 @@ export default function ProfilePage() {
     setEditingKidId(kid._id);
     setNewChildName(kid.name || "");
     setNewChildAge(kid.age || "");
-    setNewChildGender(kid.gender || "Girl");
+    setNewChildGender(kid.gender || "girl");
     setNewChildRelation(kid.relation || "Daughter");
     setNewChildSize(kid.size || "6-12M");
     setNewChildImage(kid.avatar || null);
@@ -8197,12 +8195,12 @@ export default function ProfilePage() {
                     Gender
                   </label>
                   <div className="grid grid-cols-2 gap-2">
-                    {(["Girl", "Boy"] as const).map((g) => (
+                    {(["girl", "boy"] as const).map((g) => (
                       <button
                         key={g}
                         type="button"
                         onClick={() => setNewChildGender(g)}
-                        className={`py-2 rounded-2xl text-xs font-bold transition-all cursor-pointer ${
+                        className={`py-2 rounded-2xl text-xs font-bold transition-all cursor-pointer capitalize ${
                           newChildGender === g
                             ? "bg-[#0D03AE] text-white shadow-xs"
                             : "bg-[#FFFBF0] border border-[#E7DEC8] text-neutral-700 hover:bg-[#FAF8E8]"

@@ -1,9 +1,16 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useDispatch, useSelector } from "react-redux";
+import type { AppDispatch, RootState } from "@/store/store";
+import { createAddress, STATUS as ADDRESS_STATUS } from "@/store/addressSlice";
+import { getCart, STATUS as CART_STATUS } from "@/store/cartSlice";
+import { setAppliedCoupon } from "@/store/couponSlice";
+import { placeOrder, verifyOrderPayment } from "@/store/orderSlice";
+import { toast } from "sonner";
 import {
   ArrowLeft,
   ShieldCheck,
@@ -15,6 +22,9 @@ import {
   Plus,
   X,
   MapPin,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
 } from "lucide-react";
 
 interface SavedAddress {
@@ -54,40 +64,47 @@ const INITIAL_ADDRESSES: SavedAddress[] = [
   },
 ];
 
-const ORDER_SUMMARY_ITEMS = [
-  {
-    id: 1,
-    name: "Nap-Bottom One-Piece (Cherry Garden)",
-    size: "3-6M",
-    qty: 1,
-    price: 249,
-    originalPrice: 499,
-    image: "/assets/temp/pr1.webp",
-  },
-  {
-    id: 2,
-    name: "Pink Bunny Bow Fluffy Dress Set",
-    size: "6-12M",
-    qty: 1,
-    price: 249,
-    originalPrice: 499,
-    image: "/assets/temp/pr2.webp",
-  },
-  {
-    id: 3,
-    name: "Teddy Bear Cotton Pajama Pants",
-    size: "12-18M",
-    qty: 1,
-    price: 249,
-    originalPrice: 499,
-    image: "/assets/temp/pr3.webp",
-  },
-];
-
 export default function CheckoutPage() {
   const router = useRouter();
-  const [addresses, setAddresses] = useState<SavedAddress[]>(INITIAL_ADDRESSES);
-  const [selectedAddressId, setSelectedAddressId] = useState<string>("addr_1");
+  const dispatch = useDispatch<AppDispatch>();
+  const { cart, status: cartStatus } = useSelector((state: RootState) => state.cart);
+  const { appliedCoupon } = useSelector((state: RootState) => state.coupon);
+  const paymentInfo = useSelector(
+    (state: RootState) => (state.settings as any)?.settings?.paymentInfo
+  );
+  const {
+    addresses: rawAddresses,
+    status: addressStatus,
+    saving: addressSaving,
+  } = useSelector((state: RootState) => state.address);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const isCheckoutLoading =
+    !mounted ||
+    (cartStatus === CART_STATUS.LOADING && !cart) ||
+    (addressStatus === ADDRESS_STATUS.LOADING && rawAddresses.length === 0);
+  const [selectedAddressId, setSelectedAddressId] = useState<string>("");
+  const [placingOrder, setPlacingOrder] = useState(false);
+  const addressesScrollRef = useRef<HTMLDivElement>(null);
+
+  const addresses: SavedAddress[] = (rawAddresses || []).map((a) => ({
+    id: a._id,
+    name: a.name,
+    tag: a.addressType === "office" ? "Work" : a.addressType === "other" ? "Other" : "Home",
+    street: [a.addressLine1, a.addressLine2].filter(Boolean).join(", "),
+    city: a.city,
+    state: a.state,
+    pincode: a.pinCode,
+    phone: a.phone,
+    isDefault: a.isDefault,
+  }));
+
+  useEffect(() => {
+    if (addresses.length > 0 && !addresses.some((a) => a.id === selectedAddressId)) {
+      const def = addresses.find((a) => a.isDefault) || addresses[0];
+      setSelectedAddressId(def.id);
+    }
+  }, [addresses, selectedAddressId]);
   const [paymentMethod, setPaymentMethod] = useState<"online" | "cod">("online");
   const [isNewAddressOpen, setIsNewAddressOpen] = useState(false);
 
@@ -102,17 +119,170 @@ export default function CheckoutPage() {
     tag: "Home" as "Home" | "Work" | "Other",
   });
 
-  // Price Calculations
-  const mrpTotal = 1497;
-  const bagTotal = 747;
-  const promoDiscount = 100;
-  const shippingFee = 0; // Free above ₹499
-  const codFee = paymentMethod === "cod" ? 49 : 0;
-  const finalTotal = bagTotal - promoDiscount + shippingFee + codFee;
+  const orderItems = (cart?.items || []).map((item: any) => {
+    const p = item?.product || {};
+    return {
+      id: `${p._id || item.product}__${item.variant || ""}`,
+      name: p.name || "Product",
+      size: item.variant || "Free Size",
+      qty: Number(item.quantity ?? 1),
+      price: Number(item.price ?? 0),
+      originalPrice: Number(item.mrp ?? item.price ?? 0),
+      image: p?.variants?.[0]?.images?.[0]?.imageUrl || "/assets/temp/pr1.webp",
+    };
+  });
 
-  const handlePlaceOrder = () => {
-    const randomOrderId = `BK-${Math.floor(10000 + Math.random() * 90000)}`;
-    router.push(`/order-confirmed?orderId=${randomOrderId}&payment=${paymentMethod}&amount=${finalTotal}`);
+  const totalItemsCount = orderItems.reduce((sum: number, item: any) => sum + item.qty, 0);
+
+  // Price Calculations
+  const mrpTotal = orderItems.reduce(
+    (sum: number, item: any) => sum + item.originalPrice * item.qty,
+    0
+  );
+  const bagTotal = orderItems.reduce(
+    (sum: number, item: any) => sum + item.price * item.qty,
+    0
+  );
+  const shippingFee = bagTotal >= 499 || bagTotal === 0 ? 0 : 79;
+  const promoDiscount = (() => {
+    if (!appliedCoupon) return 0;
+    if (appliedCoupon.minOrderSpend > 0 && bagTotal < appliedCoupon.minOrderSpend) return 0;
+    if (appliedCoupon.discountType === "percentage") {
+      const pctDiscount = Math.round((bagTotal * appliedCoupon.discountValue) / 100);
+      return appliedCoupon.maxCapDiscount && appliedCoupon.maxCapDiscount > 0
+        ? Math.min(pctDiscount, appliedCoupon.maxCapDiscount)
+        : pctDiscount;
+    }
+    if (appliedCoupon.discountType === "fixed") {
+      return appliedCoupon.discountValue;
+    }
+    if (appliedCoupon.discountType === "freeShipping") {
+      return shippingFee;
+    }
+    return 0;
+  })();
+  const codConfigFee = Number(paymentInfo?.codDeliveryFee ?? 0);
+  const freeCodThreshold = Number(paymentInfo?.freeCodDeliveryOn ?? 0);
+  const maxFreeCodThreshold = Number(paymentInfo?.maxFreeCodDeliveryOn ?? 0);
+  const isCodFree =
+    freeCodThreshold > 0 &&
+    bagTotal >= freeCodThreshold &&
+    (maxFreeCodThreshold === 0 || bagTotal <= maxFreeCodThreshold);
+  const effectiveCodFee = isCodFree ? 0 : codConfigFee;
+  const codFee = paymentMethod === "cod" ? effectiveCodFee : 0;
+  const finalTotal = Math.max(0, bagTotal - promoDiscount + shippingFee + codFee);
+  const partialCodEnabled = Boolean(paymentInfo?.partialCodEnabled);
+  const partialCodType = paymentInfo?.partialCodType || "percentage";
+  const partialCodValue = Number(paymentInfo?.partialCodValue ?? 0);
+  const partialAdvanceAmount =
+    paymentMethod === "cod" && partialCodEnabled && partialCodValue > 0
+      ? partialCodType === "percentage"
+        ? Math.round((finalTotal * partialCodValue) / 100)
+        : Math.min(finalTotal, partialCodValue)
+      : 0;
+  const remainingCodAmount = Math.max(0, finalTotal - partialAdvanceAmount);
+
+  const loadRazorpayScript = () =>
+    new Promise<boolean>((resolve) => {
+      if (typeof window !== "undefined" && (window as any).Razorpay) {
+        resolve(true);
+        return;
+      }
+      const script = document.createElement("script");
+      script.src = "https://checkout.razorpay.com/v1/checkout.js";
+      script.onload = () => resolve(true);
+      script.onerror = () => resolve(false);
+      document.body.appendChild(script);
+    });
+
+  const handlePlaceOrder = async () => {
+    if (placingOrder) return;
+    if (orderItems.length === 0) {
+      toast.error("Your cart is empty");
+      return;
+    }
+    const selectedRawAddr = (rawAddresses || []).find(
+      (a) => a._id === selectedAddressId
+    );
+    if (!selectedRawAddr) {
+      toast.error("Please select a delivery address");
+      return;
+    }
+
+    setPlacingOrder(true);
+    const result = await dispatch(
+      placeOrder({
+        shippingAddress: {
+          addressType: selectedRawAddr.addressType || "home",
+          name: selectedRawAddr.name,
+          phone: selectedRawAddr.phone,
+          addressLine1: selectedRawAddr.addressLine1,
+          addressLine2: selectedRawAddr.addressLine2 || "",
+          city: selectedRawAddr.city,
+          state: selectedRawAddr.state,
+          pinCode: selectedRawAddr.pinCode,
+        },
+        paymentMethod: paymentMethod === "cod" ? "cashOnDelivery" : "online",
+        couponCode: appliedCoupon?.code || "",
+      })
+    );
+
+    if (!result.ok) {
+      setPlacingOrder(false);
+      return;
+    }
+
+    const { order: createdOrder, razorpayOrder, razorpayKey } = result;
+
+    if (razorpayOrder && razorpayKey) {
+      const loaded = await loadRazorpayScript();
+      if (!loaded) {
+        toast.error("Failed to load Razorpay checkout");
+        setPlacingOrder(false);
+        return;
+      }
+      const rzp = new (window as any).Razorpay({
+        key: razorpayKey,
+        amount: razorpayOrder.amount,
+        currency: razorpayOrder.currency || "INR",
+        name: "Baha Kids",
+        description: `Order ${createdOrder?.orderNumber || ""}`,
+        order_id: razorpayOrder.id,
+        prefill: {
+          name: selectedRawAddr.name,
+          contact: selectedRawAddr.phone,
+        },
+        handler: async (response: any) => {
+          const verified = await dispatch(
+            verifyOrderPayment({
+              orderId: createdOrder._id,
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_signature: response.razorpay_signature,
+            })
+          );
+          setPlacingOrder(false);
+          if (verified) {
+            dispatch(getCart());
+            dispatch(setAppliedCoupon(null));
+            router.replace(`/order-confirmed?orderId=${createdOrder.orderNumber}`);
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            setPlacingOrder(false);
+          },
+        },
+        theme: { color: "#0D03AE" },
+      });
+      rzp.open();
+      return;
+    }
+
+    setPlacingOrder(false);
+    dispatch(getCart());
+    dispatch(setAppliedCoupon(null));
+    router.replace(`/order-confirmed?orderId=${createdOrder?.orderNumber || ""}`);
   };
 
   const handleSaveNewAddress = (e: React.FormEvent) => {
@@ -120,31 +290,107 @@ export default function CheckoutPage() {
     if (!newAddress.name || !newAddress.pincode || !newAddress.street) return;
 
     const newId = `addr_${Date.now()}`;
-    const created: SavedAddress = {
-      id: newId,
-      name: newAddress.name,
-      phone: newAddress.phone,
-      pincode: newAddress.pincode,
-      street: newAddress.street,
-      city: newAddress.city || "New Delhi",
-      state: newAddress.state || "Delhi",
-      tag: newAddress.tag,
-      isDefault: false,
-    };
-
-    setAddresses((prev) => [created, ...prev]);
-    setSelectedAddressId(newId);
-    setNewAddress({
-      name: "",
-      phone: "",
-      pincode: "",
-      street: "",
-      city: "",
-      state: "",
-      tag: "Home",
+    if (addressSaving) return;
+    dispatch(
+      createAddress({
+        addressType:
+          newAddress.tag === "Work" ? "office" : newAddress.tag === "Other" ? "other" : "home",
+        name: newAddress.name.trim(),
+        phone: newAddress.phone.trim(),
+        addressLine1: newAddress.street.trim(),
+        city: newAddress.city.trim() || "New Delhi",
+        state: newAddress.state.trim() || "Delhi",
+        pinCode: newAddress.pincode.trim(),
+        isDefault: addresses.length === 0,
+      })
+    ).then((ok) => {
+      if (ok) {
+        setNewAddress({
+          name: "",
+          phone: "",
+          pincode: "",
+          street: "",
+          city: "",
+          state: "",
+          tag: "Home",
+        });
+        setIsNewAddressOpen(false);
+      }
     });
-    setIsNewAddressOpen(false);
   };
+
+  if (isCheckoutLoading) {
+    return (
+      <div className="min-h-screen bg-[#fffcf6] pt-24 sm:pt-28 pb-48 sm:pb-32 lg:pb-24 px-4 sm:px-6 lg:px-12">
+        <div
+          className="w-full max-w-[1600px] mx-auto space-y-8"
+          aria-label="Loading checkout"
+        >
+          <div className="h-4 w-36 rounded-full skeleton-shimmer" />
+          <div className="border-b border-[#E7DEC8] pb-6 space-y-2">
+            <div className="h-6 w-44 rounded-full skeleton-shimmer" />
+            <div className="h-10 w-64 rounded-xl skeleton-shimmer" />
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+            <div className="lg:col-span-7 space-y-8">
+              <div className="space-y-4 border-b border-[#E7DEC8] pb-8">
+                <div className="h-7 w-48 rounded-xl skeleton-shimmer" />
+                <div className="flex gap-3.5 overflow-hidden">
+                  {[1, 2].map((n) => (
+                    <div
+                      key={n}
+                      className="w-[280px] sm:w-[320px] h-40 shrink-0 rounded-2xl skeleton-shimmer border border-[#E7DEC8]"
+                    />
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-4">
+                <div className="h-7 w-44 rounded-xl skeleton-shimmer" />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div className="h-24 rounded-2xl skeleton-shimmer border border-[#E7DEC8]" />
+                  <div className="h-24 rounded-2xl skeleton-shimmer border border-[#E7DEC8]" />
+                </div>
+              </div>
+            </div>
+            <div className="lg:col-span-5">
+              <div className="rounded-3xl bg-[#FFFBF0]/60 border border-[#E7DEC8] p-6 sm:p-7 space-y-5">
+                <div className="h-7 w-52 rounded-xl skeleton-shimmer" />
+                <div className="border-t border-[#E7DEC8] pt-4 space-y-3.5">
+                  {[1, 2].map((n) => (
+                    <div key={n} className="flex items-center gap-3">
+                      <div className="w-14 h-14 rounded-xl skeleton-shimmer shrink-0" />
+                      <div className="flex-1 space-y-2">
+                        <div className="h-4 w-3/4 rounded skeleton-shimmer" />
+                        <div className="h-3 w-1/2 rounded skeleton-shimmer" />
+                      </div>
+                      <div className="h-4 w-12 rounded skeleton-shimmer shrink-0" />
+                    </div>
+                  ))}
+                </div>
+                <div className="border-t border-[#E7DEC8] pt-4 space-y-2.5">
+                  {[1, 2, 3, 4].map((n) => (
+                    <div key={n} className="flex justify-between">
+                      <div className="h-3.5 w-28 rounded skeleton-shimmer" />
+                      <div className="h-3.5 w-14 rounded skeleton-shimmer" />
+                    </div>
+                  ))}
+                </div>
+                <div className="border-t border-[#E7DEC8] pt-4 flex items-center justify-between">
+                  <div className="space-y-1.5">
+                    <div className="h-4 w-24 rounded skeleton-shimmer" />
+                    <div className="h-3 w-36 rounded skeleton-shimmer" />
+                  </div>
+                  <div className="h-7 w-20 rounded-lg skeleton-shimmer" />
+                </div>
+                <div className="h-14 w-full rounded-full skeleton-shimmer" />
+                <div className="h-3 w-44 mx-auto rounded-full skeleton-shimmer" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#fffcf6] text-[#292240] pt-24 sm:pt-28 pb-20 px-4 sm:px-6 lg:px-12 select-none">
@@ -158,20 +404,11 @@ export default function CheckoutPage() {
             <ArrowLeft className="w-4 h-4" />
             <span>Return to Bag</span>
           </Link>
-
-          <div className="flex items-center gap-2 text-xs text-[#786C65]">
-            <Lock className="w-3.5 h-3.5 text-emerald-600" />
-            <span>256-Bit Bank Grade Encryption</span>
-          </div>
         </div>
 
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#E7DEC8] pb-6 mb-8">
           <div>
-            <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#EDE5FA] text-[#0D03AE] text-xs sm:text-sm font-semibold mb-2">
-              <Lock className="w-4 h-4" />
-              <span>256-Bit Bank Grade Encryption</span>
-            </div>
             <h1 className="font-primary text-3xl sm:text-4xl md:text-5xl text-[#0D03AE] flex items-center gap-3">
               <span>Secure Checkout</span>
             </h1>
@@ -194,21 +431,122 @@ export default function CheckoutPage() {
                   </h2>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setIsNewAddressOpen(!isNewAddressOpen)}
-                  className="text-xs sm:text-sm font-semibold text-[#DC5513] hover:underline inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add New Address</span>
-                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setIsNewAddressOpen(!isNewAddressOpen)}
+                    className="text-xs sm:text-sm font-semibold text-[#DC5513] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add New Address</span>
+                  </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        addressesScrollRef.current?.scrollBy({ left: -300, behavior: "smooth" })
+                      }
+                      aria-label="Scroll addresses left"
+                      className="w-6 h-6 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-[#0D03AE] hover:border-[#0D03AE]/40 transition-colors cursor-pointer"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        addressesScrollRef.current?.scrollBy({ left: 300, behavior: "smooth" })
+                      }
+                      aria-label="Scroll addresses right"
+                      className="w-6 h-6 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center text-neutral-600 hover:text-[#0D03AE] hover:border-[#0D03AE]/40 transition-colors cursor-pointer"
+                    >
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
               </div>
 
               {/* Saved Addresses Horizontal Scrollable Carousel */}
-              <div className="flex gap-3.5 overflow-x-auto pb-3 pt-1 scrollbar-none snap-x snap-mandatory">
+              <div
+                ref={addressesScrollRef}
+                data-lenis-prevent="true"
+                className="coupons-scrollbar flex gap-3.5 overflow-x-auto pb-3 pt-1 snap-x snap-mandatory"
+              >
                 {addresses.map((addr) => {
                   const isSelected = selectedAddressId === addr.id;
-                  return (
+                  if (isCheckoutLoading) {
+    return (
+      <div className="min-h-screen bg-[#fffcf6] pt-24 sm:pt-28 pb-48 sm:pb-32 lg:pb-24 px-4 sm:px-6 lg:px-12">
+        <div
+          className="w-full max-w-[1600px] mx-auto space-y-8"
+          aria-label="Loading checkout"
+        >
+          <div className="h-4 w-36 rounded-full skeleton-shimmer" />
+          <div className="border-b border-[#E7DEC8] pb-6 space-y-2">
+            <div className="h-6 w-44 rounded-full skeleton-shimmer" />
+            <div className="h-10 w-64 rounded-xl skeleton-shimmer" />
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+            <div className="lg:col-span-7 space-y-8">
+              <div className="space-y-4 border-b border-[#E7DEC8] pb-8">
+                <div className="h-7 w-48 rounded-xl skeleton-shimmer" />
+                <div className="flex gap-3.5 overflow-hidden">
+                  {[1, 2].map((n) => (
+                    <div
+                      key={n}
+                      className="w-[280px] sm:w-[320px] h-40 shrink-0 rounded-2xl skeleton-shimmer border border-[#E7DEC8]"
+                    />
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-4">
+                <div className="h-7 w-44 rounded-xl skeleton-shimmer" />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div className="h-24 rounded-2xl skeleton-shimmer border border-[#E7DEC8]" />
+                  <div className="h-24 rounded-2xl skeleton-shimmer border border-[#E7DEC8]" />
+                </div>
+              </div>
+            </div>
+            <div className="lg:col-span-5">
+              <div className="rounded-3xl bg-[#FFFBF0]/60 border border-[#E7DEC8] p-6 sm:p-7 space-y-5">
+                <div className="h-7 w-52 rounded-xl skeleton-shimmer" />
+                <div className="border-t border-[#E7DEC8] pt-4 space-y-3.5">
+                  {[1, 2].map((n) => (
+                    <div key={n} className="flex items-center gap-3">
+                      <div className="w-14 h-14 rounded-xl skeleton-shimmer shrink-0" />
+                      <div className="flex-1 space-y-2">
+                        <div className="h-4 w-3/4 rounded skeleton-shimmer" />
+                        <div className="h-3 w-1/2 rounded skeleton-shimmer" />
+                      </div>
+                      <div className="h-4 w-12 rounded skeleton-shimmer shrink-0" />
+                    </div>
+                  ))}
+                </div>
+                <div className="border-t border-[#E7DEC8] pt-4 space-y-2.5">
+                  {[1, 2, 3, 4].map((n) => (
+                    <div key={n} className="flex justify-between">
+                      <div className="h-3.5 w-28 rounded skeleton-shimmer" />
+                      <div className="h-3.5 w-14 rounded skeleton-shimmer" />
+                    </div>
+                  ))}
+                </div>
+                <div className="border-t border-[#E7DEC8] pt-4 flex items-center justify-between">
+                  <div className="space-y-1.5">
+                    <div className="h-4 w-24 rounded skeleton-shimmer" />
+                    <div className="h-3 w-36 rounded skeleton-shimmer" />
+                  </div>
+                  <div className="h-7 w-20 rounded-lg skeleton-shimmer" />
+                </div>
+                <div className="h-14 w-full rounded-full skeleton-shimmer" />
+                <div className="h-3 w-44 mx-auto rounded-full skeleton-shimmer" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
                     <label
                       key={addr.id}
                       className={`relative flex-shrink-0 w-[280px] sm:w-[320px] snap-start flex flex-col justify-between p-4 rounded-2xl border transition-all cursor-pointer ${
@@ -261,7 +599,7 @@ export default function CheckoutPage() {
                 </h2>
               </div>
 
-              <div className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 {/* Online Payment */}
                 <label
                   className={`flex items-start gap-3.5 p-4 rounded-2xl border transition-all cursor-pointer ${
@@ -312,9 +650,11 @@ export default function CheckoutPage() {
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-neutral-900 flex items-center gap-2">
                         <span>Cash on Delivery (COD)</span>
-                        <span className="px-2 py-0.5 rounded-md bg-[#FFE4CF] text-[#DC5513] text-[10px] font-bold">
-                          +₹49 Handling
-                        </span>
+                        {effectiveCodFee > 0 && (
+                          <span className="px-2 py-0.5 rounded-md bg-[#FFE4CF] text-[#DC5513] text-[10px] font-bold">
+                            +₹{effectiveCodFee} Handling
+                          </span>
+                        )}
                       </span>
                       <Banknote className="w-5 h-5 text-[#DC5513]" />
                     </div>
@@ -331,12 +671,12 @@ export default function CheckoutPage() {
           <div className="lg:col-span-5 space-y-5 lg:sticky lg:top-28">
             <div className="border border-[#E7DEC8] rounded-3xl p-6 sm:p-7 bg-[#FFFBF0]/60 space-y-5">
               <h3 className="font-primary text-xl sm:text-2xl text-[#0D03AE] border-b border-[#E7DEC8] pb-3">
-                Order Summary (3 items)
+                Order Summary ({totalItemsCount} {totalItemsCount === 1 ? "item" : "items"})
               </h3>
 
               {/* Items Preview */}
               <div className="space-y-3.5 max-h-64 overflow-y-auto pr-1">
-                {ORDER_SUMMARY_ITEMS.map((item) => (
+                {orderItems.map((item: any) => (
                   <div key={item.id} className="flex items-center gap-3 text-xs sm:text-sm">
                     <div className="relative w-14 h-14 rounded-xl bg-[#FAF8E8] overflow-hidden shrink-0 border border-[#E7DEC8]">
                       <Image
@@ -350,7 +690,7 @@ export default function CheckoutPage() {
                       <p className="font-semibold text-neutral-900 truncate">{item.name}</p>
                       <p className="text-[11px] text-[#786C65]">Size: {item.size} &bull; Qty: {item.qty}</p>
                     </div>
-                    <span className="font-bold text-neutral-900">₹{item.price}</span>
+                    <span className="font-bold text-neutral-900">₹{item.price * item.qty}</span>
                   </div>
                 ))}
               </div>
@@ -373,11 +713,23 @@ export default function CheckoutPage() {
                   <span>Delivery Charges</span>
                   <span className="text-emerald-700 font-bold">FREE</span>
                 </div>
-                {paymentMethod === "cod" && (
+                {paymentMethod === "cod" && codFee > 0 && (
                   <div className="flex justify-between text-[#DC5513] font-medium">
                     <span>COD Convenience Fee</span>
-                    <span>+₹49</span>
+                    <span>+₹{codFee}</span>
                   </div>
+                )}
+                {paymentMethod === "cod" && partialAdvanceAmount > 0 && (
+                  <>
+                    <div className="flex justify-between text-[#0D03AE] font-semibold">
+                      <span>Pay Online Now (Advance)</span>
+                      <span>₹{partialAdvanceAmount}</span>
+                    </div>
+                    <div className="flex justify-between text-neutral-600">
+                      <span>Pay on Delivery</span>
+                      <span>₹{remainingCodAmount}</span>
+                    </div>
+                  </>
                 )}
               </div>
 
@@ -395,18 +747,32 @@ export default function CheckoutPage() {
               {/* Pay / Place Order Button */}
               <button
                 type="button"
+                disabled={placingOrder}
                 onClick={handlePlaceOrder}
-                className="w-full py-4 rounded-full bg-[#0D03AE] hover:bg-[#090280] text-white font-primary text-lg sm:text-xl shadow-md transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-4 rounded-full bg-[#0D03AE] hover:bg-[#090280] disabled:opacity-60 disabled:cursor-not-allowed text-white font-primary text-lg sm:text-xl shadow-md transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
               >
-                <Lock className="w-4 h-4" />
-                <span>
-                  {paymentMethod === "cod" ? "Place COD Order" : `Pay ₹${finalTotal} Securely`}
-                </span>
+                {placingOrder ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                    <span>Placing Order...</span>
+                  </>
+                ) : (
+                  <>
+                    <Lock className="w-4 h-4" />
+                    <span>
+                      {paymentMethod === "cod"
+                        ? partialAdvanceAmount > 0
+                          ? `Pay ₹${partialAdvanceAmount} Advance & Place Order`
+                          : "Place COD Order"
+                        : `Pay ₹${finalTotal} Securely`}
+                    </span>
+                  </>
+                )}
               </button>
 
               <div className="flex items-center justify-center gap-2 text-[11px] text-[#786C65] text-center pt-1">
                 <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                <span>100% Genuine Kids Wear &bull; Free 7-Day Returns</span>
+                <span>100% Genuine Kids Wear</span>
               </div>
             </div>
           </div>
@@ -553,9 +919,17 @@ export default function CheckoutPage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2.5 rounded-full bg-[#0D03AE] hover:bg-[#090280] text-white text-xs sm:text-sm font-primary shadow-sm hover:shadow transition-all cursor-pointer active:scale-95"
+                  disabled={addressSaving}
+                  className="px-6 py-2.5 rounded-full bg-[#0D03AE] hover:bg-[#090280] disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-primary shadow-sm hover:shadow transition-all cursor-pointer active:scale-95 inline-flex items-center gap-1.5"
                 >
-                  Save &amp; Deliver Here
+                  {addressSaving ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Saving...</span>
+                    </>
+                  ) : (
+                    <span>Save &amp; Deliver Here</span>
+                  )}
                 </button>
               </div>
             </form>

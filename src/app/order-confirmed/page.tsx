@@ -1,9 +1,12 @@
 "use client";
 
-import React, { Suspense } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useDispatch, useSelector } from "react-redux";
+import type { AppDispatch, RootState } from "@/store/store";
+import { getOrderById, STATUS as ORDER_STATUS } from "@/store/orderSlice";
 import {
   CheckCircle2,
   Sparkles,
@@ -50,16 +53,117 @@ const ORDER_ITEMS = [
   },
 ];
 
+function OrderConfirmationSkeleton() {
+  return (
+    <div className="w-full max-w-[1200px] mx-auto space-y-8" aria-label="Loading order confirmation">
+      <div className="text-center space-y-4 max-w-2xl mx-auto">
+        <div className="w-24 h-24 rounded-full skeleton-shimmer mx-auto" />
+        <div className="h-7 w-52 rounded-full skeleton-shimmer mx-auto" />
+        <div className="h-10 w-3/4 rounded-xl skeleton-shimmer mx-auto" />
+        <div className="h-4 w-full rounded-full skeleton-shimmer mx-auto" />
+        <div className="flex justify-center gap-3 pt-2">
+          <div className="h-11 w-40 rounded-full skeleton-shimmer" />
+          <div className="h-11 w-40 rounded-full skeleton-shimmer" />
+        </div>
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
+        <div className="lg:col-span-7 border border-[#E7DEC8] rounded-3xl p-6 sm:p-8 bg-[#FFFBF0]/60 space-y-6">
+          <div className="h-7 w-48 rounded-xl skeleton-shimmer" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="h-32 rounded-2xl skeleton-shimmer" />
+            <div className="space-y-3">
+              <div className="h-20 rounded-2xl skeleton-shimmer" />
+              <div className="h-20 rounded-2xl skeleton-shimmer" />
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <div className="h-14 rounded-xl skeleton-shimmer" />
+            <div className="h-14 rounded-xl skeleton-shimmer" />
+            <div className="h-14 rounded-xl skeleton-shimmer" />
+          </div>
+        </div>
+        <div className="lg:col-span-5 border border-[#E7DEC8] rounded-3xl p-6 sm:p-7 bg-[#FFFBF0]/60 space-y-5">
+          <div className="h-7 w-44 rounded-xl skeleton-shimmer" />
+          <div className="space-y-3.5">
+            {[1, 2].map((n) => (
+              <div key={n} className="flex items-center gap-3">
+                <div className="w-14 h-14 rounded-xl skeleton-shimmer shrink-0" />
+                <div className="flex-1 space-y-2">
+                  <div className="h-4 w-3/4 rounded skeleton-shimmer" />
+                  <div className="h-3 w-1/2 rounded skeleton-shimmer" />
+                </div>
+                <div className="h-4 w-12 rounded skeleton-shimmer" />
+              </div>
+            ))}
+          </div>
+          <div className="border-t border-[#E7DEC8] pt-4 space-y-2.5">
+            <div className="h-4 w-full rounded skeleton-shimmer" />
+            <div className="h-4 w-full rounded skeleton-shimmer" />
+            <div className="h-6 w-full rounded skeleton-shimmer" />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function OrderConfirmationContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
-  const orderId = searchParams.get("orderId") || "BK-82914";
-  const paymentMethod = (searchParams.get("payment") || "ONLINE").toUpperCase();
-  const totalAmount = searchParams.get("amount") || "647";
+  const dispatch = useDispatch<AppDispatch>();
+  const { currentOrder, status: orderStatus } = useSelector(
+    (state: RootState) => state.order
+  );
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    setMounted(true);
+    window.history.pushState(null, "", window.location.href);
+    const handlePopState = () => {
+      router.replace("/");
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [router]);
+  const orderIdParam = searchParams.get("orderId") || "";
+
+  useEffect(() => {
+    if (
+      orderIdParam &&
+      (!currentOrder || currentOrder.orderNumber !== orderIdParam)
+    ) {
+      dispatch(getOrderById(orderIdParam));
+    }
+  }, [dispatch, orderIdParam, currentOrder]);
+
+  if (!mounted || (orderStatus === ORDER_STATUS.LOADING && !currentOrder)) {
+    return <OrderConfirmationSkeleton />;
+  }
+
+  const orderId = currentOrder?.orderNumber || orderIdParam;
+  const paymentMethod = (
+    currentOrder?.paymentMethod ||
+    searchParams.get("payment") ||
+    "ONLINE"
+  ).toUpperCase();
+  const totalAmount = currentOrder?.totalAmount ?? searchParams.get("amount") ?? "0";
+  const shippingAddr = currentOrder?.shippingAddress;
+  const orderItems = (currentOrder?.items || []).map((item: any, idx: number) => {
+    const p = item?.product || {};
+    const firstOpt = p?.variants?.[0]?.options?.[0];
+    return {
+      id: p?._id || item?._id || idx,
+      name: p?.name || "Ordered Item",
+      size: firstOpt?.size?.name || "Free Size",
+      qty: Number(item?.quantity ?? 1),
+      price: Number(firstOpt?.discountPrice ?? firstOpt?.price ?? 0),
+      image: p?.variants?.[0]?.images?.[0]?.imageUrl || "/assets/temp/pr1.webp",
+    };
+  });
 
   return (
     <div className="w-full max-w-[1200px] mx-auto space-y-8">
       {/* Hero Success Banner */}
-      <div className="text-center space-y-4 max-w-2xl mx-auto">
+      <div className="flex flex-col items-center text-center space-y-4 max-w-2xl mx-auto">
         <div className="relative inline-flex items-center justify-center">
           <div className="w-24 h-24 rounded-full bg-[#E8EEDC] text-[#596F3D] flex items-center justify-center shadow-xs animate-in zoom-in-75 duration-300">
             <CheckCircle2 className="w-12 h-12 stroke-[2.5]" />
@@ -123,11 +227,25 @@ function OrderConfirmationContent() {
               <div className="flex items-start gap-3 p-3.5 rounded-2xl bg-[#fffcf6] border border-[#E7DEC8]">
                 <MapPin className="w-4 h-4 text-[#0D03AE] shrink-0 mt-0.5" />
                 <div>
-                  <p className="font-bold text-neutral-900">Sneha Roy</p>
-                  <p className="text-[#4A4458] mt-0.5 leading-relaxed">
-                    Flat 402, Sunshine Meadows, Sector 45, Gurugram, Haryana - 122003
+                  <p className="font-bold text-neutral-900">
+                    {shippingAddr?.name || currentOrder?.customerName || "Customer"}
                   </p>
-                  <p className="text-[#786C65] mt-1">Ph: +91 98765 43210</p>
+                  <p className="text-[#4A4458] mt-0.5 leading-relaxed">
+                    {[
+                      shippingAddr?.addressLine1,
+                      shippingAddr?.addressLine2,
+                      shippingAddr?.city,
+                      shippingAddr?.state,
+                    ]
+                      .filter(Boolean)
+                      .join(", ")}
+                    {shippingAddr?.pinCode ? ` - ${shippingAddr.pinCode}` : ""}
+                  </p>
+                  {(shippingAddr?.phone || currentOrder?.customerPhone) && (
+                    <p className="text-[#786C65] mt-1">
+                      Ph: {shippingAddr?.phone || currentOrder?.customerPhone}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -152,25 +270,6 @@ function OrderConfirmationContent() {
                 </div>
               </div>
             </div>
-
-            {/* Delivery Progress Steps */}
-            <div className="pt-2">
-              <h4 className="font-bold text-xs text-neutral-900 mb-3">Order Milestones</h4>
-              <div className="grid grid-cols-3 gap-2 text-center text-xs">
-                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200">
-                  <span className="block font-bold text-emerald-800">Confirmed</span>
-                  <span className="text-[10px] text-emerald-600">Today</span>
-                </div>
-                <div className="p-2.5 rounded-xl bg-[#fffcf6] border border-[#E7DEC8] text-neutral-600">
-                  <span className="block font-semibold">Packed</span>
-                  <span className="text-[10px] text-neutral-400">Next Step</span>
-                </div>
-                <div className="p-2.5 rounded-xl bg-[#fffcf6] border border-[#E7DEC8] text-neutral-400">
-                  <span className="block font-semibold">Delivered</span>
-                  <span className="text-[10px]">In 3-4 days</span>
-                </div>
-              </div>
-            </div>
           </div>
         </div>
 
@@ -178,12 +277,12 @@ function OrderConfirmationContent() {
         <div className="lg:col-span-5 space-y-6">
           <div className="border border-[#E7DEC8] rounded-3xl p-6 sm:p-7 bg-[#FFFBF0]/60 space-y-5">
             <h3 className="font-primary text-xl sm:text-2xl text-[#0D03AE] border-b border-[#E7DEC8] pb-3">
-              Items Ordered ({ORDER_ITEMS.length})
+              Items Ordered ({orderItems.length})
             </h3>
 
             {/* Items List */}
             <div className="space-y-3.5 max-h-64 overflow-y-auto pr-1">
-              {ORDER_ITEMS.map((item) => (
+              {orderItems.map((item: any) => (
                 <div key={item.id} className="flex items-center gap-3 text-xs sm:text-sm">
                   <div className="relative w-14 h-14 rounded-xl bg-[#FAF8E8] overflow-hidden shrink-0 border border-[#E7DEC8]">
                     <Image
@@ -197,7 +296,7 @@ function OrderConfirmationContent() {
                     <p className="font-semibold text-neutral-900 truncate">{item.name}</p>
                     <p className="text-[11px] text-[#786C65]">Size: {item.size} &bull; Qty: {item.qty}</p>
                   </div>
-                  <span className="font-bold text-neutral-900">₹{item.price}</span>
+                  <span className="font-bold text-neutral-900">₹{item.price * item.qty}</span>
                 </div>
               ))}
             </div>
@@ -206,15 +305,28 @@ function OrderConfirmationContent() {
             <div className="border-t border-[#E7DEC8] pt-4 space-y-2 text-xs sm:text-sm text-[#4A4458]">
               <div className="flex justify-between">
                 <span>Items Subtotal</span>
-                <span className="font-semibold text-neutral-900">₹747</span>
+                <span className="font-semibold text-neutral-900">
+                  ₹{currentOrder?.subtotal ?? totalAmount}
+                </span>
               </div>
-              <div className="flex justify-between text-emerald-700 font-semibold">
-                <span>Coupon Applied</span>
-                <span>-₹100</span>
-              </div>
+              {(currentOrder?.couponDiscount ?? 0) > 0 && (
+                <div className="flex justify-between text-emerald-700 font-semibold">
+                  <span>
+                    Coupon Applied
+                    {currentOrder?.couponCode ? ` (${currentOrder.couponCode})` : ""}
+                  </span>
+                  <span>-₹{currentOrder?.couponDiscount}</span>
+                </div>
+              )}
               <div className="flex justify-between">
                 <span>Standard Delivery</span>
-                <span className="text-emerald-700 font-bold">FREE</span>
+                {(currentOrder?.deliveryFee ?? 0) === 0 ? (
+                  <span className="text-emerald-700 font-bold">FREE</span>
+                ) : (
+                  <span className="font-semibold text-neutral-900">
+                    ₹{currentOrder?.deliveryFee}
+                  </span>
+                )}
               </div>
               <div className="border-t border-[#E7DEC8] pt-3 flex justify-between font-bold text-sm text-neutral-900">
                 <span>Total Paid</span>
@@ -230,8 +342,8 @@ function OrderConfirmationContent() {
 
 export default function OrderConfirmedPage() {
   return (
-    <div className="min-h-screen bg-[#fffcf6] text-[#292240] pt-24 sm:pt-28 pb-20 px-4 sm:px-6 lg:px-12 select-none">
-      <Suspense fallback={<div className="py-20 text-center">Loading confirmation...</div>}>
+    <div className="min-h-screen bg-[#fffcf6] text-[#292240] pt-32 sm:pt-36 pb-20 px-4 sm:px-6 lg:px-12 select-none">
+      <Suspense fallback={<OrderConfirmationSkeleton />}>
         <OrderConfirmationContent />
       </Suspense>
     </div>

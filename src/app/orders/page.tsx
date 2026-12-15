@@ -1,6 +1,13 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
+import { useDispatch, useSelector } from "react-redux";
+import type { AppDispatch, RootState } from "@/store/store";
+import {
+  getMyOrders,
+  downloadOrderInvoice,
+  STATUS as ORDER_STATUS,
+} from "@/store/orderSlice";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -25,17 +32,147 @@ import {
   HelpCircle,
   PhoneCall,
   CheckCircle,
+  Loader2,
 } from "lucide-react";
 import { LiveTrackingModal } from "@/components/orders/LiveTrackingModal";
 import { ExchangeReturnModal } from "@/components/orders/ExchangeReturnModal";
 import { ShipmentMilestoneTimeline } from "@/components/orders/ShipmentMilestoneTimeline";
 import { getShipmentTracking, LiveShipmentData } from "@/data/shipmentTracking";
-import { DEMO_ORDERS, OrderItem, OrderRecord } from "@/data/orders";
+import { OrderItem, OrderRecord } from "@/data/orders";
 
 export default function MyOrdersPage() {
+  const dispatch = useDispatch<AppDispatch>();
+  const { orders: rawOrders, status: orderStatus, downloadingInvoice } = useSelector(
+    (state: RootState) => state.order
+  );
+  const { isAuthenticated } = useSelector((state: RootState) => state.auth);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      dispatch(getMyOrders());
+    }
+  }, [dispatch, isAuthenticated]);
+
+  const mappedOrders: OrderRecord[] = useMemo(() => {
+    return (rawOrders || []).map((o: any) => {
+      const addr = o.shippingAddress || {};
+      const items: OrderItem[] = (o.items || []).map((item: any, idx: number) => {
+        const p = item.product || {};
+        const firstOpt = p?.variants?.[0]?.options?.[0];
+        return {
+          id: String(p._id || item._id || idx),
+          name: p.name || "Product",
+          category: "",
+          size: firstOpt?.size?.name || "Free Size",
+          color: p?.variants?.[0]?.color?.name || "",
+          quantity: Number(item.quantity ?? 1),
+          price: Number(firstOpt?.discountPrice ?? firstOpt?.price ?? 0),
+          originalPrice: Number(firstOpt?.price ?? 0),
+          image: p?.variants?.[0]?.images?.[0]?.imageUrl || "/assets/temp/pr1.webp",
+        };
+      });
+
+      const statusMap: Record<string, OrderRecord["status"]> = {
+        delivered: "Delivered",
+        shipped: "In Transit",
+        confirmed: "Processing",
+        processing: "Processing",
+        cancelled: "Processing",
+      };
+
+      const mappedStatus = statusMap[o.orderStatus] || "Processing";
+      const totalItemsCount = items.reduce((s, it) => s + it.quantity, 0);
+
+      return {
+        id: o._id,
+        orderNumber: o.orderNumber || o._id,
+        date: o.createdAt
+          ? new Date(o.createdAt).toLocaleDateString("en-IN", {
+              day: "numeric",
+              month: "short",
+              year: "numeric",
+            })
+          : "",
+        status: mappedStatus,
+        statusColor:
+          mappedStatus === "Delivered"
+            ? "emerald"
+            : mappedStatus === "In Transit"
+            ? "blue"
+            : "amber",
+        paymentMethod:
+          o.paymentMethod === "cashOnDelivery" || o.paymentMethod === "cod"
+            ? "Cash on Delivery"
+            : "Online Payment",
+        paymentStatus: o.paymentStatus === "paid" ? "Paid" : "Pending",
+        total: Number(o.totalAmount ?? 0),
+        totalAmount: Number(o.totalAmount ?? 0),
+        subtotal: Number(o.subtotal ?? 0),
+        discount: Number(o.couponDiscount ?? 0),
+        shipping: Number(o.deliveryFee ?? 0),
+        shippingFee: Number(o.deliveryFee ?? 0),
+        itemsCount: totalItemsCount,
+        deliveryAddress: {
+          name: addr.name || o.customerName || "Customer",
+          type:
+            addr.addressType === "office"
+              ? "Office"
+              : addr.addressType === "other"
+              ? "Other"
+              : "Home",
+          street: [addr.addressLine1, addr.addressLine2]
+            .filter(Boolean)
+            .join(", "),
+          city: addr.city || "",
+          state: addr.state || "",
+          pincode: addr.pinCode || "",
+          phone: addr.phone || o.customerPhone || "",
+        },
+        courier: o.courierPartner || "Baha Express",
+        courierName: o.courierPartner || "Baha Express",
+        trackingNumber: o.trackingNumber || o.orderNumber || "",
+        estimatedDelivery: "3-5 Business Days",
+        trackingTimeline: [
+          {
+            status: "Confirmed",
+            time: o.createdAt
+              ? new Date(o.createdAt).toLocaleDateString("en-IN", {
+                  day: "numeric",
+                  month: "short",
+                })
+              : "Done",
+            completed: true,
+          },
+          {
+            status: "Packed",
+            time: mappedStatus !== "Processing" ? "Done" : "Pending",
+            completed: mappedStatus !== "Processing",
+          },
+          {
+            status: "Shipped",
+            time:
+              mappedStatus === "In Transit" || mappedStatus === "Delivered"
+                ? "Done"
+                : "Pending",
+            completed:
+              mappedStatus === "In Transit" || mappedStatus === "Delivered",
+          },
+          {
+            status: "Delivered",
+            time: mappedStatus === "Delivered" ? "Done" : "Pending",
+            completed: mappedStatus === "Delivered",
+          },
+        ],
+        items,
+      } as unknown as OrderRecord;
+    });
+  }, [rawOrders]);
+
   const [filter, setFilter] = useState<"all" | "In Transit" | "Delivered">("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedOrderId, setSelectedOrderId] = useState<string>("o1");
+  const [selectedOrderId, setSelectedOrderId] = useState<string>("");
   const [mobileViewMode, setMobileViewMode] = useState<"list" | "details">("details");
   const [trackingModalOrder, setTrackingModalOrder] = useState<LiveShipmentData | null>(null);
   const [exchangeReturnModalOpen, setExchangeReturnModalOpen] = useState(false);
@@ -43,7 +180,7 @@ export default function MyOrdersPage() {
 
   // Filter orders based on status filter and search query
   const filteredOrders = useMemo(() => {
-    return DEMO_ORDERS.filter((order) => {
+    return mappedOrders.filter((order) => {
       const matchesFilter = filter === "all" ? true : order.status === filter;
       const matchesSearch =
         searchQuery.trim() === ""
@@ -55,16 +192,19 @@ export default function MyOrdersPage() {
             order.trackingNumber.toLowerCase().includes(searchQuery.toLowerCase());
       return matchesFilter && matchesSearch;
     });
-  }, [filter, searchQuery]);
+  }, [mappedOrders, filter, searchQuery]);
 
   // Selected Order Object
   const selectedOrder = useMemo(() => {
     return (
       filteredOrders.find((o) => o.id === selectedOrderId) ||
       filteredOrders[0] ||
-      DEMO_ORDERS[0]
+      mappedOrders[0]
     );
-  }, [filteredOrders, selectedOrderId]);
+  }, [filteredOrders, selectedOrderId, mappedOrders]);
+
+  const isLoading =
+    !mounted || (orderStatus === ORDER_STATUS.LOADING && rawOrders.length === 0);
 
   const handleSelectOrder = (orderId: string) => {
     setSelectedOrderId(orderId);
@@ -78,6 +218,49 @@ export default function MyOrdersPage() {
       setTimeout(() => setCopiedAWB(false), 2000);
     }
   };
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-[#fffcf6] pt-28 sm:pt-32 pb-48 sm:pb-32 lg:pb-20 font-secondary">
+        <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 space-y-6" aria-label="Loading orders">
+          <div className="h-4 w-36 rounded-full skeleton-shimmer" />
+          <div className="h-10 w-64 rounded-xl skeleton-shimmer" />
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-5 space-y-3">
+              {[1, 2, 3].map((n) => (
+                <div key={n} className="h-28 rounded-3xl skeleton-shimmer border border-[#E7DEC8]" />
+              ))}
+            </div>
+            <div className="lg:col-span-7 h-96 rounded-3xl skeleton-shimmer border border-[#E7DEC8]" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!selectedOrder) {
+    return (
+      <div className="min-h-screen bg-[#fffcf6] pt-28 sm:pt-32 pb-48 sm:pb-32 lg:pb-20 font-secondary text-neutral-800">
+        <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="max-w-md mx-auto text-center py-20 space-y-4">
+            <div className="w-16 h-16 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] flex items-center justify-center mx-auto text-[#0D03AE]">
+              <ShoppingBag className="w-7 h-7" />
+            </div>
+            <h2 className="font-primary text-2xl text-[#0D03AE]">No Orders Yet</h2>
+            <p className="text-xs sm:text-sm text-[#786C65]">
+              You haven&apos;t placed any orders yet. Start exploring our adorable collection!
+            </p>
+            <Link
+              href="/products"
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#0D03AE] text-white text-xs sm:text-sm font-bold hover:bg-[#DC5513] transition-colors"
+            >
+              <span>Shop Now</span>
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#fffcf6] pt-28 sm:pt-32 pb-48 sm:pb-32 lg:pb-20 font-secondary text-neutral-800">
@@ -124,14 +307,14 @@ export default function MyOrdersPage() {
             {/* Status Filter Tabs */}
             <div className="flex items-center gap-1 bg-[#FAF8E8] p-1 rounded-full border border-[#E7DEC8] shadow-2xs">
               {[
-                { id: "all", label: `All (${DEMO_ORDERS.length})` },
+                { id: "all", label: `All (${mappedOrders.length})` },
                 {
                   id: "In Transit",
-                  label: `In Transit (${DEMO_ORDERS.filter((o) => o.status === "In Transit").length})`,
+                  label: `In Transit (${mappedOrders.filter((o) => o.status === "In Transit").length})`,
                 },
                 {
                   id: "Delivered",
-                  label: `Delivered (${DEMO_ORDERS.filter((o) => o.status === "Delivered").length})`,
+                  label: `Delivered (${mappedOrders.filter((o) => o.status === "Delivered").length})`,
                 },
               ].map((tab) => (
                 <button
@@ -387,15 +570,18 @@ export default function MyOrdersPage() {
 
                       <button
                         type="button"
+                        disabled={downloadingInvoice}
                         onClick={() =>
-                          alert(
-                            `Downloading official GST tax invoice for #${selectedOrder.orderNumber}...`
-                          )
+                          dispatch(downloadOrderInvoice(selectedOrder.orderNumber))
                         }
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] hover:border-[#0D03AE] text-neutral-800 hover:text-[#0D03AE] text-xs font-bold transition-all cursor-pointer shadow-2xs font-jost"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#FAF8E8] border border-[#E7DEC8] hover:border-[#0D03AE] disabled:opacity-60 text-neutral-800 hover:text-[#0D03AE] text-xs font-bold transition-all cursor-pointer shadow-2xs font-jost"
                       >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Invoice</span>
+                        {downloadingInvoice ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5" />
+                        )}
+                        <span>{downloadingInvoice ? "Preparing..." : "Invoice"}</span>
                       </button>
 
                       {selectedOrder.status === "Delivered" && (
@@ -479,7 +665,7 @@ export default function MyOrdersPage() {
                       }
                       className="text-xs font-bold text-[#0D03AE] hover:text-[#DC5513] flex items-center gap-1 transition-colors cursor-pointer font-jost"
                     >
-                      <span>Open Full GPS Journey</span>
+                      <span>See Details</span>
                       <ExternalLink className="w-3.5 h-3.5" />
                     </button>
                   </div>
