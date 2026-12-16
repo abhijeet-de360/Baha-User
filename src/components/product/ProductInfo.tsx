@@ -29,15 +29,61 @@ import { SizeGuideModal } from "./SizeGuideModal";
 
 interface ProductInfoProps {
   product: Product;
+  rawVariants?: any[];
+  onColorChange?: (colorName: string) => void;
 }
 
-export function ProductInfo({ product }: ProductInfoProps) {
+export function ProductInfo({
+  product,
+  rawVariants = [],
+  onColorChange,
+}: ProductInfoProps) {
   const [selectedColor, setSelectedColor] = useState<ProductColor>(
     product.colors[0] || { name: "Default", hex: "#FFF8F0" }
   );
+
+  const activeVariant =
+    rawVariants.find((v: any) => v?.color?.name === selectedColor.name) ||
+    rawVariants[0];
+
+  const availableSizes: ProductSize[] =
+    activeVariant && Array.isArray(activeVariant.options) && activeVariant.options.length > 0
+      ? activeVariant.options.map((opt: any) => ({
+          label: opt?.size?.name || "Free Size",
+          age: opt?.size?.ageGroup || opt?.size?.name || "",
+          inStock: Number(opt?.stock ?? 0) > 0,
+          lowStock: Number(opt?.stock ?? 0) > 0 && Number(opt?.stock ?? 0) <= 3,
+        }))
+      : product.sizes;
+
   const [selectedSize, setSelectedSize] = useState<ProductSize | null>(
-    product.sizes.find((s) => s.inStock) || null
+    availableSizes.find((s) => s.inStock) || availableSizes[0] || null
   );
+
+  useEffect(() => {
+    if (!availableSizes.some((s) => s.label === selectedSize?.label)) {
+      setSelectedSize(
+        availableSizes.find((s) => s.inStock) || availableSizes[0] || null
+      );
+    }
+  }, [selectedColor.name, rawVariants]);
+
+  const activeOption =
+    activeVariant?.options?.find(
+      (opt: any) => (opt?.size?.name || "Free Size") === selectedSize?.label
+    ) || activeVariant?.options?.[0];
+
+  const currentOriginalPrice = activeOption
+    ? Number(activeOption.price ?? product.originalPrice)
+    : product.originalPrice;
+  const currentPrice = activeOption
+    ? Number(activeOption.discountPrice ?? activeOption.price ?? product.price)
+    : product.price;
+  const currentPct =
+    currentOriginalPrice > 0 && currentPrice < currentOriginalPrice
+      ? Math.round(((currentOriginalPrice - currentPrice) / currentOriginalPrice) * 100)
+      : 0;
+  const currentDiscount = currentPct > 0 ? `${currentPct}% OFF` : product.discount;
   const [quantity, setQuantity] = useState(1);
   const router = useRouter();
   const dispatch = useDispatch<AppDispatch>();
@@ -132,7 +178,7 @@ export function ProductInfo({ product }: ProductInfoProps) {
       dispatch(setLoginModalOpen(true));
       return;
     }
-    if (product.sizes.length > 0 && !selectedSize) {
+    if (availableSizes.length > 0 && !selectedSize) {
       alert("Please select a size first");
       return;
     }
@@ -147,9 +193,11 @@ export function ProductInfo({ product }: ProductInfoProps) {
           typeof selectedSize === "object"
             ? (selectedSize as any)?.label || ""
             : String(selectedSize),
+        variantId: activeVariant?._id ? String(activeVariant._id) : undefined,
+        optionId: activeOption?._id ? String(activeOption._id) : undefined,
         quantity,
-        price: product.price,
-        mrp: product.originalPrice,
+        price: currentPrice,
+        mrp: currentOriginalPrice,
       })
     );
     if (ok) {
@@ -226,13 +274,13 @@ export function ProductInfo({ product }: ProductInfoProps) {
       <div className="p-4 sm:p-5 rounded-2xl bg-[#FFFDF7] border border-[#EFE8DC] mb-6 shadow-xs">
         <div className="flex items-baseline gap-3 flex-wrap">
           <span className="text-3xl sm:text-4xl font-extrabold text-neutral-950 font-secondary">
-            ₹{product.price}
+            ₹{currentPrice}
           </span>
           <span className="text-lg sm:text-xl text-neutral-400 line-through">
-            ₹{product.originalPrice}
+            ₹{currentOriginalPrice}
           </span>
           <span className="px-3 py-1 rounded-full bg-[#DC5513]/10 text-[#DC5513] font-bold text-xs uppercase tracking-wide">
-            {product.discount}
+            {currentDiscount}
           </span>
         </div>
         <p className="text-[11px] text-neutral-500 mt-1">
@@ -259,7 +307,10 @@ export function ProductInfo({ product }: ProductInfoProps) {
                 <button
                   key={color.name}
                   type="button"
-                  onClick={() => setSelectedColor(color)}
+                  onClick={() => {
+                    setSelectedColor(color);
+                    onColorChange?.(color.name);
+                  }}
                   aria-label={`Select color ${color.name}`}
                   className={`group relative w-9 h-9 rounded-full p-0.5 border-2 transition-all cursor-pointer flex items-center justify-center ${isSelected
                     ? "border-[#0D03AE] scale-110 shadow-sm"
@@ -302,7 +353,7 @@ export function ProductInfo({ product }: ProductInfoProps) {
         </div>
 
         <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-          {product.sizes.map((size) => {
+          {availableSizes.map((size) => {
             const isSelected = selectedSize?.label === size.label;
             return (
               <button
@@ -395,7 +446,7 @@ export function ProductInfo({ product }: ProductInfoProps) {
             </>
           ) : (
             <>
-              <ShoppingBag className="w-5 h-5" /> Add to Bag &bull; ₹{product.price}
+              <ShoppingBag className="w-5 h-5" /> Add to Bag &bull; ₹{currentPrice}
             </>
           )}
         </button>

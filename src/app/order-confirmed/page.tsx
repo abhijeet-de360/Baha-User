@@ -149,14 +149,28 @@ function OrderConfirmationContent() {
   const shippingAddr = currentOrder?.shippingAddress;
   const orderItems = (currentOrder?.items || []).map((item: any, idx: number) => {
     const p = item?.product || {};
-    const firstOpt = p?.variants?.[0]?.options?.[0];
+    const variants = Array.isArray(p?.variants) ? p.variants : [];
+    const matchedVariant =
+      variants.find((v: any) => String(v._id) === String(item.variantId)) ||
+      variants[0];
+    const options = Array.isArray(matchedVariant?.options)
+      ? matchedVariant.options
+      : [];
+    const matchedOption =
+      options.find((opt: any) => String(opt._id) === String(item.optionId)) ||
+      options[0];
     return {
       id: p?._id || item?._id || idx,
       name: p?.name || "Ordered Item",
-      size: firstOpt?.size?.name || "Free Size",
+      size: matchedOption?.size?.name || item?.size || "Free Size",
+      color: matchedVariant?.color?.name || "",
+      colorHex: matchedVariant?.color?.hexCode || "",
       qty: Number(item?.quantity ?? 1),
-      price: Number(firstOpt?.discountPrice ?? firstOpt?.price ?? 0),
-      image: p?.variants?.[0]?.images?.[0]?.imageUrl || "/assets/temp/pr1.webp",
+      price: Number(matchedOption?.discountPrice ?? matchedOption?.price ?? 0),
+      image:
+        matchedVariant?.images?.[0]?.imageUrl ||
+        p?.variants?.[0]?.images?.[0]?.imageUrl ||
+        "/assets/temp/pr1.webp",
     };
   });
 
@@ -282,8 +296,8 @@ function OrderConfirmationContent() {
 
             {/* Items List */}
             <div className="space-y-3.5 max-h-64 overflow-y-auto pr-1">
-              {orderItems.map((item: any) => (
-                <div key={item.id} className="flex items-center gap-3 text-xs sm:text-sm">
+              {orderItems.map((item: any, idx: number) => (
+                <div key={`${item.id}-${idx}`} className="flex items-center gap-3 text-xs sm:text-sm">
                   <div className="relative w-14 h-14 rounded-xl bg-[#FAF8E8] overflow-hidden shrink-0 border border-[#E7DEC8]">
                     <Image
                       src={item.image}
@@ -294,7 +308,25 @@ function OrderConfirmationContent() {
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="font-semibold text-neutral-900 truncate">{item.name}</p>
-                    <p className="text-[11px] text-[#786C65]">Size: {item.size} &bull; Qty: {item.qty}</p>
+                    <p className="text-[11px] text-[#786C65] flex items-center gap-1.5 flex-wrap">
+                      <span>Size: {item.size}</span>
+                      {(item.color || item.colorHex) && (
+                        <>
+                          <span>&bull;</span>
+                          <span className="inline-flex items-center gap-1">
+                            {item.colorHex && (
+                              <span
+                                className="inline-block w-2.5 h-2.5 rounded-full border border-neutral-300 shrink-0"
+                                style={{ backgroundColor: item.colorHex }}
+                              />
+                            )}
+                            {item.color}
+                          </span>
+                        </>
+                      )}
+                      <span>&bull;</span>
+                      <span>Qty: {item.qty}</span>
+                    </p>
                   </div>
                   <span className="font-bold text-neutral-900">₹{item.price * item.qty}</span>
                 </div>

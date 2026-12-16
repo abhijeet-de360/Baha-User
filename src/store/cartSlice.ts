@@ -107,6 +107,8 @@ export function getCart() {
 export function addToCart(payload: {
   productId: string;
   variant?: string;
+  variantId?: string;
+  optionId?: string;
   quantity?: number;
   price?: number;
   mrp?: number;

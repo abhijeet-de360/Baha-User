@@ -1,6 +1,6 @@
 
 "use client"
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import type { Product } from "@/data/products";
 import { ProductGallery } from "@/components/product/ProductGallery";
@@ -19,6 +19,7 @@ export default function ProductDetailPage() {
   const slug = params?.slug || "";
   const dispatch = useDispatch<AppDispatch>();
   const productsVar = useSelector((state: RootState) => state.product);
+  const [selectedColorName, setSelectedColorName] = useState<string>("");
 
   useEffect(() => {
     if (slug) {
@@ -190,7 +191,19 @@ export default function ProductDetailPage() {
           <div className="lg:col-span-6 xl:col-span-6 lg:sticky lg:top-32 xl:top-36 space-y-4">
             <ProductGallery
               productId={product.id}
-              images={product.images}
+              images={(() => {
+                const variants = Array.isArray(apiProduct.variants)
+                  ? apiProduct.variants
+                  : [];
+                const activeVariant =
+                  variants.find(
+                    (v: any) => v?.color?.name === selectedColorName
+                  ) || variants[0];
+                const variantImages = (activeVariant?.images || [])
+                  .map((img: any) => img?.imageUrl)
+                  .filter(Boolean);
+                return variantImages.length > 0 ? variantImages : product.images;
+              })()}
               video={product.video}
               name={product.name}
               badge={product.badge}
@@ -202,7 +215,11 @@ export default function ProductDetailPage() {
 
           {/* Right Column: Product Title, Pricing, Color, Size, and Buy CTA */}
           <div className="lg:col-span-6 xl:col-span-6">
-            <ProductInfo product={product} />
+            <ProductInfo
+              product={product}
+              rawVariants={apiProduct.variants || []}
+              onColorChange={setSelectedColorName}
+            />
           </div>
         </div>
 

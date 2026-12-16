@@ -13,17 +13,28 @@ import {
   ShoppingBag,
 } from "lucide-react";
 import type { Product } from "@/data/products";
+import { addToCart } from "@/store/cartSlice";
+import { setLoginModalOpen } from "@/store/authSlice";
+import { localService } from "@/shared/_session/local";
 import { useScrollLock } from "@/lib/scroll-lock";
 import { useDispatch, useSelector } from "react-redux";
 import type { AppDispatch, RootState } from "@/store/store";
 import { getUserProducts, STATUS } from "@/store/productSlice";
 
+type CatalogProduct = Product & {
+  productId?: string;
+  variantId?: string;
+  optionId?: string;
+};
+
 function CatalogProductCard({
   product,
   priority = false,
+  onAddToCart,
 }: {
-  product: Product;
+  product: CatalogProduct;
   priority?: boolean;
+  onAddToCart: (product: CatalogProduct) => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
 
@@ -150,6 +161,11 @@ function CatalogProductCard({
 
           <button
             type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onAddToCart(product);
+            }}
             aria-label={`Add ${product.name} to cart`}
             className="p-1.5 sm:p-2 rounded-full bg-[#DC5513] text-white hover:bg-[#0D03AE] transition-colors cursor-pointer shrink-0 shadow-xs active:scale-95"
           >
@@ -233,59 +249,83 @@ function ProductsContent() {
     setOpenSections((prev) => ({ ...prev, [section]: !prev[section] }));
   };
 
-  const mappedProducts: Product[] = useMemo(() => {
-    return (apiProducts || []).map((p: any) => {
-      const firstOpt = p?.variants?.[0]?.options?.[0];
-      const origPrice = Number(firstOpt?.price ?? 0);
-      const discPrice = Number(firstOpt?.discountPrice ?? origPrice);
-      const pct =
-        origPrice > 0 && discPrice < origPrice
-          ? Math.round(((origPrice - discPrice) / origPrice) * 100)
-          : 0;
-      const images = (p?.variants || [])
-        .flatMap((v: any) => (v.images || []).map((img: any) => img?.imageUrl))
-        .filter(Boolean);
-      const sizesList = (p?.variants || []).flatMap((v: any) =>
-        (v.options || []).map((o: any) => ({
+  const mappedProducts: CatalogProduct[] = useMemo(() => {
+    return (apiProducts || []).flatMap((p: any) => {
+      const variants = Array.isArray(p?.variants) && p.variants.length > 0 ? p.variants : [{}];
+      return variants.map((v: any, vIdx: number) => {
+        const firstOpt = v?.options?.[0];
+        const origPrice = Number(firstOpt?.price ?? 0);
+        const discPrice = Number(firstOpt?.discountPrice ?? origPrice);
+        const pct =
+          origPrice > 0 && discPrice < origPrice
+            ? Math.round(((origPrice - discPrice) / origPrice) * 100)
+            : 0;
+        const images = (v?.images || [])
+          .map((img: any) => img?.imageUrl)
+          .filter(Boolean);
+        const sizesList = (v?.options || []).map((o: any) => ({
           label: o?.size?.name || "Free Size",
           age: o?.size?.name || "",
           inStock: (o?.stock ?? 1) > 0,
-        }))
-      );
-      const colorsList = (p?.variants || [])
-        .map((v: any) => v?.color)
-        .filter(Boolean)
-        .map((c: any) => ({
-          name: c.name || "Color",
-          hex: c.hexCode || "#0D03AE",
         }));
+        const colorsList = v?.color
+          ? [
+              {
+                name: v.color.name || "Color",
+                hex: v.color.hexCode || "#0D03AE",
+              },
+            ]
+          : [];
 
-      return {
-        id: p.slug || p._id,
-        slug: p.slug || p._id,
-        name: p.name || "",
-        tagline: p.metaDescription || p.description || "",
-        category: p.subCategory?.[0]?.name || p.category?.[0]?.name || "All",
-        gender: "Unisex",
-        price: discPrice,
-        originalPrice: origPrice,
-        discount: pct > 0 ? `${pct}% OFF` : "",
-        images,
-        sizes: sizesList,
-        colors: colorsList,
-        description: p.description || "",
-        fabric: p.fabric || "",
-        features: [],
-        careInstructions: p.careInstructions ? [p.careInstructions] : [],
-        inStock: (firstOpt?.stock ?? 1) > 0,
-        sku: firstOpt?.sku || "",
-        rating: p.averageRating || 0,
-        reviewsCount: p.totalReviews || 0,
-        badge: p.newArrival ? "New Arrival" : undefined,
-        reviews: [],
-      };
+        return {
+          id: `${p._id || p.slug}__${v._id || vIdx}`,
+          productId: String(p._id || ""),
+          variantId: v?._id ? String(v._id) : undefined,
+          optionId: firstOpt?._id ? String(firstOpt._id) : undefined,
+          slug: p.slug || p._id,
+          name: p.name || "",
+          tagline: p.metaDescription || p.description || "",
+          category: p.subCategory?.[0]?.name || p.category?.[0]?.name || "All",
+          gender: "Unisex",
+          price: discPrice,
+          originalPrice: origPrice,
+          discount: pct > 0 ? `${pct}% OFF` : "",
+          images,
+          sizes: sizesList,
+          colors: colorsList,
+          description: p.description || "",
+          fabric: p.fabric || "",
+          features: [],
+          careInstructions: p.careInstructions ? [p.careInstructions] : [],
+          inStock: (firstOpt?.stock ?? 1) > 0,
+          sku: firstOpt?.sku || "",
+          rating: p.averageRating || 0,
+          reviewsCount: p.totalReviews || 0,
+          badge: p.newArrival ? "New Arrival" : undefined,
+          reviews: [],
+        } as CatalogProduct;
+      });
     });
   }, [apiProducts]);
+
+  const handleAddToCart = (item: CatalogProduct) => {
+    const token = localService.get("token");
+    if (!token) {
+      dispatch(setLoginModalOpen(true));
+      return;
+    }
+    if (!item.productId) return;
+    dispatch(
+      addToCart({
+        productId: item.productId,
+        variantId: item.variantId,
+        optionId: item.optionId,
+        quantity: 1,
+        price: item.price,
+        mrp: item.originalPrice,
+      })
+    );
+  };
 
   const categories = ["All", ...Array.from(new Set(mappedProducts.map((p) => p.category)))];
   const genders = useMemo(() => {
@@ -682,6 +722,7 @@ function ProductsContent() {
                     key={prod.id}
                     product={prod}
                     priority={index === 0}
+                    onAddToCart={handleAddToCart}
                   />
                 ))}
               </div>

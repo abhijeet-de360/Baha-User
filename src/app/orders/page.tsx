@@ -60,17 +60,29 @@ export default function MyOrdersPage() {
       const addr = o.shippingAddress || {};
       const items: OrderItem[] = (o.items || []).map((item: any, idx: number) => {
         const p = item.product || {};
-        const firstOpt = p?.variants?.[0]?.options?.[0];
+        const variants = Array.isArray(p?.variants) ? p.variants : [];
+        const matchedVariant =
+          variants.find((v: any) => String(v._id) === String(item.variantId)) ||
+          variants[0];
+        const options = Array.isArray(matchedVariant?.options)
+          ? matchedVariant.options
+          : [];
+        const matchedOption =
+          options.find((opt: any) => String(opt._id) === String(item.optionId)) ||
+          options[0];
         return {
           id: String(p._id || item._id || idx),
           name: p.name || "Product",
           category: "",
-          size: firstOpt?.size?.name || "Free Size",
-          color: p?.variants?.[0]?.color?.name || "",
+          size: matchedOption?.size?.name || "Free Size",
+          color: matchedVariant?.color?.name || "",
           quantity: Number(item.quantity ?? 1),
-          price: Number(firstOpt?.discountPrice ?? firstOpt?.price ?? 0),
-          originalPrice: Number(firstOpt?.price ?? 0),
-          image: p?.variants?.[0]?.images?.[0]?.imageUrl || "/assets/temp/pr1.webp",
+          price: Number(matchedOption?.discountPrice ?? matchedOption?.price ?? 0),
+          originalPrice: Number(matchedOption?.price ?? 0),
+          image:
+            matchedVariant?.images?.[0]?.imageUrl ||
+            p?.variants?.[0]?.images?.[0]?.imageUrl ||
+            "/assets/temp/pr1.webp",
         };
       });
 

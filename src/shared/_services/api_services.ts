@@ -134,6 +134,8 @@ async function getCart() {
 async function addToCart(data: {
   productId: string;
   variant?: string;
+  variantId?: string;
+  optionId?: string;
   quantity?: number;
   price?: number;
   mrp?: number;

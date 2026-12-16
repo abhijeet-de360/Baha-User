@@ -38,6 +38,7 @@ export interface CartItem {
   category: string;
   size: string;
   color: string;
+  colorHex?: string;
   price: number;
   originalPrice: number;
   image: string;
@@ -51,15 +52,29 @@ export default function CartPage() {
 
   const items: CartItem[] = (cart?.items || []).map((item: any) => {
     const p = item?.product || {};
+    const variants = Array.isArray(p?.variants) ? p.variants : [];
+    const matchedVariant =
+      variants.find((v: any) => String(v._id) === String(item.variantId)) ||
+      variants[0];
+    const options = Array.isArray(matchedVariant?.options)
+      ? matchedVariant.options
+      : [];
+    const matchedOption =
+      options.find((opt: any) => String(opt._id) === String(item.optionId)) ||
+      options[0];
     return {
-      id: `${p._id || item.product}__${item.variant || ""}`,
+      id: `${p._id || item.product}__${item.optionId || item.variant || ""}`,
       name: p.name || "Product",
       category: "",
-      size: item.variant || "Free Size",
-      color: p?.variants?.[0]?.color?.name || "",
+      size: matchedOption?.size?.name || item.variant || "Free Size",
+      color: matchedVariant?.color?.name || "",
+      colorHex: matchedVariant?.color?.hexCode || "",
       price: Number(item.price ?? 0),
       originalPrice: Number(item.mrp ?? item.price ?? 0),
-      image: p?.variants?.[0]?.images?.[0]?.imageUrl || "/assets/temp/pr1.webp",
+      image:
+        matchedVariant?.images?.[0]?.imageUrl ||
+        p?.variants?.[0]?.images?.[0]?.imageUrl ||
+        "/assets/temp/pr1.webp",
       quantity: Number(item.quantity ?? 1),
     };
   });
@@ -111,7 +126,7 @@ export default function CartPage() {
   if ((status === STATUS.LOADING || status === STATUS.IDLE) && !cart) {
     return (
       <div className="min-h-screen bg-[#FFFCF6] pt-28 sm:pt-32 pb-24 px-4 sm:px-6 lg:px-10">
-        <div className="max-w-[1400px] mx-auto space-y-6" aria-label="Loading cart">
+        <div className="w-full max-w-[1600px] mx-auto space-y-6" aria-label="Loading cart">
           <div className="space-y-3 border-b border-[#E9DFCF] pb-5">
             <div className="h-6 w-36 rounded-full skeleton-shimmer" />
             <div className="h-10 w-64 rounded-xl skeleton-shimmer" />
@@ -307,9 +322,23 @@ export default function CartPage() {
                         <h4 className="font-primary text-base sm:text-lg text-neutral-900 font-semibold mt-0.5">
                           {item.name}
                         </h4>
-                        <p className="text-xs text-[#786C65] mt-1">
-                          Size: <strong className="text-neutral-800">{item.size}</strong> &bull; Color:{" "}
-                          <strong className="text-neutral-800">{item.color}</strong>
+                        <p className="text-xs text-[#786C65] mt-1 flex items-center gap-1.5">
+                          <span>
+                            Size: <strong className="text-neutral-800">{item.size}</strong>
+                          </span>
+                          <span>&bull;</span>
+                          <span className="inline-flex items-center gap-1">
+                            Color:{" "}
+                            {item.colorHex ? (
+                              <span
+                                className="inline-block w-3.5 h-3.5 rounded-full border border-neutral-300 shrink-0"
+                                style={{ backgroundColor: item.colorHex }}
+                                title={item.color}
+                              />
+                            ) : (
+                              <strong className="text-neutral-800">{item.color}</strong>
+                            )}
+                          </span>
                         </p>
                         <div className="flex items-baseline gap-2 mt-2">
                           <span className="font-bold text-sm sm:text-base text-neutral-900">
