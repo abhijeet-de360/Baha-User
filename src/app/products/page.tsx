@@ -60,7 +60,7 @@ function CatalogProductCard({
     >
       {/* Visual Canvas (Image & Video Hover) */}
       <Link
-        href={`/products/${product.id}`}
+        href={`/products/${product.slug}`}
         className="relative aspect-square w-full rounded-2xl overflow-hidden bg-[#FAF8E8]/70 block transition-transform duration-300 group-hover:scale-[1.01]"
       >
         {/* Main Base Image */}
