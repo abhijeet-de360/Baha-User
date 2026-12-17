@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -16,10 +16,10 @@ import {
   Check,
   ArrowLeft,
 } from "lucide-react";
-import { REELS_DATA, ReelData } from "@/data/reels";
-import { useDispatch, useSelector } from "react-redux";
-import type { AppDispatch, RootState } from "@/store/store";
-import { getUserReels, STATUS } from "@/store/reelSlice";
+import { ReelData } from "@/data/reels";
+import { useSelector } from "react-redux";
+import type { RootState } from "@/store/store";
+import { STATUS } from "@/store/reelSlice";
 
 interface ReelSlideProps {
   reel: ReelData;
@@ -300,12 +300,9 @@ function ReelSlide({
 
 export default function ReelsPage() {
   const router = useRouter();
-  const dispatch = useDispatch<AppDispatch>();
   const { reels: apiReels, status } = useSelector((state: RootState) => state.reel);
 
-  useEffect(() => {
-    dispatch(getUserReels());
-  }, [dispatch]);
+
 
   const reelsList: any[] = (apiReels || []).map((r: any, idx: number) => {
     const p = r?.products?.[0];

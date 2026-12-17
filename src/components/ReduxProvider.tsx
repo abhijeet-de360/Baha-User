@@ -17,6 +17,7 @@ import { getAllCoupons } from "@/store/couponSlice";
 import { getAddresses } from "@/store/addressSlice";
 import { localService } from "@/shared/_session/local";
 import { LoginModal } from "@/components/auth/LoginModal";
+import { getUserReels } from "@/store/reelSlice";
 
 function AppInitializer({ children }: { children: React.ReactNode }) {
   const dispatch = useDispatch<AppDispatch>();
@@ -37,6 +38,8 @@ function AppInitializer({ children }: { children: React.ReactNode }) {
     store.dispatch(getUserColors());
     store.dispatch(getUserSizes());
     store.dispatch(getAllCoupons());
+    store.dispatch(getUserReels());
+
 
     const handleUnauthorized = () => {
       dispatch(logout());

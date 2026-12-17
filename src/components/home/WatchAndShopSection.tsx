@@ -7,10 +7,13 @@ import { Play, ShoppingBag, X, Volume2, VolumeX } from "lucide-react";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
 import { useScrollLock } from "@/lib/scroll-lock";
+import { useSelector } from "react-redux";
+import { RootState } from "@/store/store";
 
 export interface ReelItem {
   id: string | number;
   title: string;
+  productName?: string;
   category: string;
   price: number;
   originalPrice: number;
@@ -19,66 +22,8 @@ export interface ReelItem {
   link: string;
 }
 
-const DEFAULT_REELS: ReelItem[] = [
-  {
-    id: 1,
-    title: "Baby Bear Fleece Romper",
-    category: "Newborn Set",
-    price: 249,
-    originalPrice: 499,
-    image: "/assets/temp/reel1.webp",
-    video: "/assets/temp/reel1.mp4",
-    link: "/products/1",
-  },
-  {
-    id: 2,
-    title: "Pink Bunny Tutu Dress",
-    category: "Infant Wear",
-    price: 249,
-    originalPrice: 499,
-    image: "/assets/temp/reel2.webp",
-    video: "/assets/temp/reel2.mp4",
-    link: "/products/2",
-  },
-  {
-    id: 3,
-    title: "Lilac Butterfly Ruffle Dress",
-    category: "Toddler Dress",
-    price: 249,
-    originalPrice: 499,
-    image: "/assets/temp/reel3.webp",
-    video: "/assets/temp/reel1.mp4",
-    link: "/products/3",
-  },
-  {
-    id: 4,
-    title: "Teddy Bear Cotton Pajama Pants",
-    category: "Kids Sleepwear",
-    price: 249,
-    originalPrice: 499,
-    image: "/assets/temp/reel4.webp",
-    video: "/assets/temp/pr1.mp4",
-    link: "/products/4",
-  },
-  {
-    id: 5,
-    title: "Little Bunny Floral One-Piece",
-    category: "Little Girl",
-    price: 249,
-    originalPrice: 499,
-    image: "/assets/temp/reel5.webp",
-    video: "/assets/temp/reel2.mp4",
-    link: "/products/5",
-  },
-];
 
-function ReelCard({
-  reel,
-  onOpenModal,
-}: {
-  reel: ReelItem;
-  onOpenModal: (reel: ReelItem) => void;
-}) {
+function ReelCard({ reel, onOpenModal, }: { reel: ReelItem; onOpenModal: (reel: ReelItem) => void; }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [isMuted, setIsMuted] = useState(false);
 
@@ -93,7 +38,7 @@ function ReelCard({
           if (videoRef.current) {
             videoRef.current.muted = true;
             setIsMuted(true);
-            videoRef.current.play().catch(() => {});
+            videoRef.current.play().catch(() => { });
           }
         });
       }
@@ -175,7 +120,7 @@ function ReelCard({
       <div className="absolute bottom-2.5 sm:bottom-3 inset-x-2.5 sm:inset-x-3 p-2 sm:p-2.5 rounded-xl sm:rounded-2xl bg-white/90 backdrop-blur-md shadow-sm flex items-center justify-between text-xs transition-transform duration-300 group-hover:bg-white z-10">
         <div className="flex flex-col min-w-0 pr-2">
           <span className="font-primary text-[11px] sm:text-xs text-neutral-900 font-semibold truncate leading-tight">
-            {reel.title}
+            {reel.productName}
           </span>
           <div className="flex items-center gap-1.5 mt-0.5">
             <span className="font-bold text-xs text-black">
@@ -195,18 +140,46 @@ function ReelCard({
   );
 }
 
-export default function WatchAndShopSection({
-  reels = DEFAULT_REELS,
-}: {
-  reels?: ReelItem[];
-}) {
+export default function WatchAndShopSection() {
   const sectionRef = useRef<HTMLElement>(null);
   const [activeReel, setActiveReel] = useState<ReelItem | null>(null);
+  const { reels: apiReels, status } = useSelector((state: RootState) => state.reel);
+
+
+  const reelsList: any[] = (apiReels || []).slice(0,5).map((r: any, idx: number) => {
+    const p = r?.products?.[0];
+    const opt = p?.variants?.[0]?.options?.[0];
+    const orig = Number(opt?.price ?? 0);
+    const disc = Number(opt?.discountPrice ?? orig);
+    const pct = orig > 0 && disc < orig ? Math.round(((orig - disc) / orig) * 100) : 0;
+    return {
+      id: r._id || String(idx),
+      video: r.video || "",
+      videoUrl: r.video || "",
+      posterUrl: r.thumbnail || "",
+      title: p?.name || `Reel ${idx + 1}`,
+      description: "",
+      likes: 0,
+      productId: p?.slug || p?._id || "",
+      productName: p?.name || "Shop Collection",
+      productPrice: disc,
+      productOriginalPrice: orig,
+      productDiscount: pct > 0 ? `${pct}% OFF` : "",
+      productImage: p?.variants?.[0]?.images?.[0]?.imageUrl || r.thumbnail || "",
+      thumbnail: p?.variants?.[0]?.images?.[0]?.imageUrl || r.thumbnail || "",
+      image: p?.variants?.[0]?.images?.[0]?.imageUrl || r.thumbnail || "",
+      price: disc,
+      originalPrice: orig,
+      discount: pct > 0 ? `${pct}% OFF` : "",
+      link: p?.slug ? `/products/${p.slug}` : "/products",
+    };
+  });
 
   useScrollLock(!!activeReel);
 
   useGSAP(
     () => {
+      if (!sectionRef.current || status === "loading" || !apiReels?.length) return;
       // Header Animation
       gsap.fromTo(
         ".watch-shop-header",
@@ -241,8 +214,32 @@ export default function WatchAndShopSection({
         }
       );
     },
-    { scope: sectionRef }
+    { scope: sectionRef, dependencies: [status, apiReels?.length] }
   );
+
+  if (status === "loading" && (!apiReels || apiReels.length === 0)) {
+    return (
+      <section
+        id="reels"
+        className="relative w-full bg-white py-12 sm:py-16 md:py-20 overflow-hidden"
+      >
+        <div className="w-full max-w-[1550px] mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center mb-8 sm:mb-10 md:mb-12 flex flex-col items-center gap-3">
+            <div className="h-9 w-72 rounded-xl skeleton-shimmer" />
+            <div className="h-4 w-56 rounded-full skeleton-shimmer" />
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 sm:gap-5">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <div
+                key={n}
+                className="aspect-[9/16] rounded-3xl skeleton-shimmer border border-[#E9DFCF]/60"
+              />
+            ))}
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section
@@ -271,7 +268,7 @@ export default function WatchAndShopSection({
 
         {/* 5-Column Grid: 2 on mobile, 3 on sm, 5 on lg */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5 sm:gap-4 md:gap-5">
-          {reels.map((reel) => (
+          {reelsList.map((reel) => (
             <ReelCard key={reel.id} reel={reel} onOpenModal={setActiveReel} />
           ))}
         </div>

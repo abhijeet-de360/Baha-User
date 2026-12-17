@@ -76,27 +76,27 @@ export default function Home() {
   return (
     <div className="w-full flex flex-col">
       {/* Full-screen Super Flow banner */}
-      <SuperFlowBanner />
+      {/* <SuperFlowBanner /> */}
 
-      <PanoramaSlider />
+      {/* <PanoramaSlider /> */}
 
       {/* Newborn Baby Arrivals Section */}
-      <NewbornArrivals />
+      {/* <NewbornArrivals /> */}
 
       {/* Featured Collection Section (Cord Sets by default, admin controllable) */}
-      <CollectionSection />
+      {/* <CollectionSection /> */}
 
       {/* Tilted Orange Marquee Ribbon Section */}
-      <MarqueeBanner />
+      {/* <MarqueeBanner /> */}
 
       {/* Shop As Per Your Baby's Mood Section */}
-      <BabyMoodSection />
+      {/* <BabyMoodSection /> */}
 
       {/* Summer Collection's Section */}
-      <SummerCollectionSection />
+      {/* <SummerCollectionSection /> */}
 
       {/* Customer Reviews & Testimonials Hanging Clothesline Section */}
-      <ReviewsClotheslineSection />
+      {/* <ReviewsClotheslineSection /> */}
 
       {/* Watch, Play & Shop The Look Reels Section */}
       <WatchAndShopSection />
